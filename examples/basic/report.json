@@ -1,0 +1,79 @@
+{
+  "warnings": [],
+  "project": "examples/basic",
+  "paper": "examples/basic/paper.tex",
+  "ok": true,
+  "modules": [
+    "Paper"
+  ],
+  "errors": [],
+  "environments": [
+    {
+      "references": [
+        {
+          "name": "Paper.double",
+          "line": 20,
+          "file": "paper.tex"
+        }
+      ],
+      "line": 18,
+      "id": 1,
+      "file": "paper.tex",
+      "environment": "definition"
+    },
+    {
+      "references": [
+        {
+          "name": "Paper.double_zero",
+          "line": 25,
+          "file": "paper.tex"
+        }
+      ],
+      "line": 23,
+      "id": 2,
+      "file": "paper.tex",
+      "environment": "lemma"
+    },
+    {
+      "references": [
+        {
+          "name": "Paper.double_zero",
+          "line": 6,
+          "file": "addition.tex"
+        },
+        {
+          "name": "Paper.double_add",
+          "line": 7,
+          "file": "addition.tex"
+        }
+      ],
+      "line": 1,
+      "id": 3,
+      "file": "addition.tex",
+      "environment": "theorem"
+    }
+  ],
+  "declarations": {
+    "Paper.double_zero": {
+      "module": "Paper",
+      "line": 5,
+      "file": "Paper.lean",
+      "column": 9,
+      "axioms": []
+    },
+    "Paper.double_add": {
+      "module": "Paper",
+      "line": 7,
+      "file": "Paper.lean",
+      "column": 9,
+      "axioms": []
+    },
+    "Paper.double": {
+      "module": "Paper",
+      "line": 3,
+      "file": "Paper.lean",
+      "column": 5,
+      "axioms": []
+    }
+  }
+}

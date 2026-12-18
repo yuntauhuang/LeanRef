@@ -1,0 +1,18 @@
+\begin{theorem}\label{thm:addition}
+  Doubling preserves zero and addition. For all natural numbers $m,n$,
+  \[
+    d(0)=0,\qquad d(m+n)=d(m)+d(n).
+  \]
+  \leanref{Paper.double_zero}
+  \leanref{Paper.double_add}
+\end{theorem}
+
+\begin{proof}
+  The lemma gives the first identity. For the second, use
+  associativity and commutativity to exchange the middle terms.
+  \begin{align*}
+    d(m+n) &= (m+n)+(m+n) \\
+           &= (m+m)+(n+n) \\
+           &= d(m)+d(n). \qedhere
+  \end{align*}
+\end{proof}
