@@ -1,0 +1,147 @@
+import Lake
+import Lake.Load.Workspace
+import Lake.CLI.Build
+import Lean.DeclarationRange
+import Lean.Util.CollectAxioms
+import Lean.Util.Sorry
+
+open Lean System
+
+namespace LeanRef
+
+/-- Location in the compiled project. The source and ranges may be unavailable
+    for generated declarations or binary-only dependencies. -/
+structure Target where
+  module : String
+  file : Option String
+  line : Option Nat
+  column : Option Nat
+  axioms : Array String
+  deriving ToJson
+
+structure Inspection where
+  modules : Array String
+  declarations : NameMap Target := {}
+  unfinished : Array String := #[]
+
+private def loadProject : IO Lake.Workspace := do
+  let pin : FilePath := "lean-toolchain"
+  if ← pin.pathExists then
+    let requested := (← IO.FS.readFile pin).trim
+    let version := requested.replace "leanprover/lean4:v" "leanprover/lean4:"
+    if version.startsWith "leanprover/lean4:4." && version != Lean.toolchain then
+      throw <| IO.userError s!"Project requires {requested}, but LeanRef was built with {Lean.toolchain}."
+  let lean ← Lake.LeanInstall.get (← findSysroot)
+  unless lean.githash == Lean.githash do
+    throw <| IO.userError s!"LeanRef requires Lean {Lean.versionString}. Check the project's lean-toolchain."
+  let lakeEnv ← (Lake.Env.compute (.ofLean lean) lean (← Lake.findElanInstall?)).toIO IO.userError
+  -- A 'lake exe leanref' invocation inherits the verifier's own build
+  -- directory. Do not let it satisfy undeclared imports in the paper.
+  let lakeEnv := {lakeEnv with initLeanPath := [], initLeanSrcPath := []}
+  let some ws ← (Lake.loadWorkspace {
+    lakeEnv, wsDir := ← IO.currentDir, updateToolchain := false
+  }).toBaseIO
+    | throw <| IO.userError "Cannot load the Lake project. See Lake diagnostics above."
+  return ws
+
+/-- Include buildable submodules even when the library root forgot to import them.
+    Use Lake's configured source directories and globs, never a walk of .lake. -/
+private def projectModules (pkg : Lake.Package) : IO (Array Lake.Module) := do
+  let mut mods := #[]
+  for lib in pkg.leanLibs do
+    mods := mods ++ (← lib.getModuleArray)
+    for root in lib.roots do
+      let dir := Lean.modToFilePath lib.srcDir root ""
+      if ← dir.isDir then
+        let extra ← IO.mkRef #[]
+        Lean.forEachModuleInDir dir fun suffix => do
+          if let some m := lib.findModule? (root ++ suffix) then
+            extra.modify (·.push m)
+        mods := mods ++ (← extra.get)
+  mods := mods ++ pkg.leanExes.map (·.root)
+  let mut seen : NameSet := {}
+  let mut result := #[]
+  for m in mods do
+    unless seen.contains m.name do
+      seen := seen.insert m.name
+      result := result.push m
+  if result.isEmpty then
+    throw <| IO.userError "No Lean modules found. Declare a lean_lib or lean_exe in the project's lakefile."
+  return result.qsort fun a b => a.name.toString < b.name.toString
+
+private def buildProject (ws : Lake.Workspace) (mods : Array Lake.Module) : IO Unit := do
+  -- Keep custom defaults and non-default Lean targets, including executable links.
+  let targets := ws.root.defaultTargets ++ ws.root.leanLibs.map (·.name) ++ ws.root.leanExes.map (·.name)
+  let specs ← IO.ofExcept <| (targets.toList.eraseDups.toArray.flatMapM fun name =>
+    Lake.resolveTargetInPackage ws ws.root name .anonymous).mapError toString
+  let specs := specs ++ mods.map fun m => Lake.mkBuildSpec m.leanArts
+  ws.runBuild (Lake.buildSpecs specs) {out := .stderr, verbosity := .quiet, trustHash := false}
+
+private def position? (env : Environment) (name : Name) : Option Position := do
+  let ranges ← declRangeExt.find? (level := .exported) env name <|>
+               declRangeExt.find? (level := .server) env name
+  return ranges.selectionRange.pos
+
+private def locate (ws : Lake.Workspace) (env : Environment) (name mod : Name) : IO Target := do
+  let path ← match ws.findTargetModule? mod with
+    | some m => pure (some m.leanFile)
+    | none => Lean.SearchPath.findModuleWithExt (ws.augmentedLeanSrcPath ++ [ws.lakeEnv.lean.srcDir]) "lean" mod
+  let pos := position? env name
+  let (_, state) := ((CollectAxioms.collect name).run env).run {}
+  return {
+    module := mod.toString
+    file := path.map fun p => (Lake.relPathFrom ws.root.dir p).toString
+    line := pos.map (·.line)
+    column := pos.map (·.column + 1)
+    axioms := (state.axioms.map toString).qsort (· < ·)
+  }
+
+private def inspectGroup (ws : Lake.Workspace) (mods : Array Lake.Module)
+    (names : Array Name) (initial : Inspection) : IO Inspection := do
+  if mods.isEmpty then return initial
+  let env ← importModules (mods.map fun m => {module := m.name}) {}
+  let mut report := initial
+  -- A successful build allows 'sorry'. Inspect the bodies and types of
+  -- all local declarations, including private and unreferenced ones.
+  for m in mods do
+    let some idx := env.getModuleIdx? m.name
+      | throw <| IO.userError s!"Missing compiled module {m.name}"
+    for c in env.header.moduleData[idx]!.constants do
+      if c.type.hasSorry || (c.value? (allowOpaque := true)).any (·.hasSorry) then
+        let pos := (position? env c.name).map (fun p => s!":{p.line}") |>.getD ""
+        let message := s!"{m.relLeanFile}{pos}: {c.name} uses sorryAx"
+        report := {report with unfinished := report.unfinished.push message}
+  for name in names do
+    if (env.find? name).isNone then continue
+    let some idx := env.getModuleIdxFor? name | continue
+    let some entry := env.header.modules[idx]? | continue
+    if let some prev := report.declarations.find? name then
+      if prev.module != entry.module.toString then
+        throw <| IO.userError s!"Ambiguous declaration '{name}' in {prev.module} and {entry.module}."
+      continue
+    let target ← locate ws env name entry.module
+    report := {report with declarations := report.declarations.insert name target}
+  return report
+
+/-- Import the built project, never interpolating the paper's strings into Lean source. -/
+def inspectProject (project : FilePath) (names : Array Name) : IO Inspection := do
+  let oldDir ← IO.currentDir
+  let oldPath ← searchPathRef.get
+  try
+    IO.Process.setCurrentDir project
+    let ws ← loadProject
+    let mods ← projectModules ws.root
+    buildProject ws mods
+    searchPathRef.set ws.augmentedLeanPath
+    -- Executables have private module keys and commonly define independent
+    -- 'main' declarations. They need separate Lean environments.
+    let (libs, exes) := mods.partition (fun m => m.name == m.keyName)
+    let mut report ← inspectGroup ws libs names {modules := mods.map (·.name.toString)}
+    for exe in exes do
+      report ← inspectGroup ws #[exe] names report
+    return report
+  finally
+    searchPathRef.set oldPath
+    IO.Process.setCurrentDir oldDir
+
+end LeanRef
