@@ -1,0 +1,37 @@
+name: Check LeanRef
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install TeX
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends texlive-latex-recommended texlive-fonts-recommended lmodern
+      - name: Build and test
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        with:
+          auto-config: "false"
+          build: "true"
+          test: "true"
+      - name: Verify the worked example
+        run: |
+          lake exe leanref check examples/basic/paper.tex --project examples/basic --json > "$RUNNER_TEMP/report.json"
+          diff -u <(jq -S . examples/basic/report.json) <(jq -S . "$RUNNER_TEMP/report.json")
+      - name: Build the CTAN archive and check the manual's live example
+        run: |
+          python3 scripts/package.py
+          lake exe leanref check tex/leanref.tex --project examples/basic
