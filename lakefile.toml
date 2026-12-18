@@ -1,0 +1,26 @@
+name = "leanref"
+version = "0.1.0"
+description = "Check links between LaTeX documents and Lean 4 declarations"
+license = "MIT"
+defaultTargets = ["leanref"]
+testDriver = "leanrefTests"
+
+[[input_file]]
+name = "style"
+path = "tex/leanref.sty"
+text = true
+
+[[lean_lib]]
+name = "LeanRef"
+needs = ["style"]
+
+[[lean_exe]]
+name = "leanref"
+root = "Main"
+supportInterpreter = true
+
+[[lean_exe]]
+name = "leanrefTests"
+root = "Tests"
+supportInterpreter = true
+needs = ["leanref"]

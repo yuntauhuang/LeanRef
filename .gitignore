@@ -1,0 +1,17 @@
+.lake/
+*.aux
+*.log
+*.out
+*.leanref
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+/dist/
+/AGENTS.md
+*.toc
+*.xdv
+*.nav
+*.snm
+__pycache__/
+.DS_Store
+Thumbs.db
