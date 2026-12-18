@@ -1,0 +1,144 @@
+% Copyright (c) 2026 yuntauhuang
+% SPDX-License-Identifier: MIT
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=1in,top=0.78in,bottom=0.86in,footskip=28pt]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,xcolor,fancyvrb,amsmath,amsthm}
+\usepackage{leanref}
+\usepackage{hyperref}
+\definecolor{Ink}{HTML}{172B40}
+\definecolor{Accent}{HTML}{00695E}
+\definecolor{Rule}{HTML}{A9C9C6}
+\hypersetup{colorlinks=true,urlcolor=Accent,linkcolor=Accent,
+  pdfauthor={yuntauhuang},pdftitle={LeanRef | LaTeX package manual},
+  pdfsubject={Linking mathematical statements to Lean 4 declarations}}
+\newtheorem{lemma}{Lemma}
+\LeanRefDeclareEnvironment{lemma}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\emergencystretch}{2em}
+\pagestyle{empty}
+\newcommand{\masthead}[1]{%
+  {\sffamily\small\bfseries\color{Accent}LeanRef\quad/\quad #1\hfill
+    \mdseries Version 0.1.0\enspace\textperiodcentered\enspace 18 December 2026}\par
+  \vspace{5pt}{\color{Rule}\hrule height .65pt}\vspace{12pt}}
+\newcommand{\heading}[1]{%
+  {\sffamily\bfseries\fontsize{24}{28}\selectfont #1\par}\vspace{2pt}}
+\newcommand{\topic}[1]{%
+  \par\addvspace{11pt}{\sffamily\bfseries\large\color{Accent}#1\par}\nopagebreak}
+\newcommand{\bottomline}{%
+  \vfill{\color{Rule}\hrule height .65pt}\vspace{4pt}%
+  {\small\sffamily\href{https://github.com/yuntauhuang/LeanRef}{github.com/yuntauhuang/LeanRef}%
+    \hfill\color{Ink}MIT License\enspace\textperiodcentered\enspace
+    \textcopyright\ 2026 yuntauhuang\quad\textbf{\thepage}}}
+\DefineVerbatimEnvironment{Code}{Verbatim}{fontsize=\small,frame=leftline,
+  rulecolor=\color{Rule},framerule=1.5pt,framesep=8pt,xleftmargin=10pt}
+\begin{document}
+\color{Ink}
+\masthead{LaTeX package manual}
+\heading{Link a statement to Lean}
+
+A reader who wants to check a lemma needs to know which declaration to open.
+LeanRef prints that name beside the statement and records the reference for
+a separate Lean 4 checker.
+
+\topic{A complete example}
+Place \texttt{leanref.sty} beside \texttt{paper.tex} or on your TeX search path.
+Use a LaTeX format dated 15 November 2021 or later. You can typeset this example
+without installing Lean.
+
+\begin{Code}
+\documentclass{article}
+\usepackage{amsthm}
+\usepackage{leanref}
+\newtheorem{lemma}{Lemma}
+\LeanRefDeclareEnvironment{lemma}
+
+\begin{document}
+\begin{lemma}
+  For every natural number $n$, we have $n+0=n$.
+  \leanref{Nat.add_zero}
+\end{lemma}
+\end{document}
+\end{Code}
+
+\topic{What the reader sees}
+\begin{lemma}
+  For every natural number $n$, we have $n+0=n$.
+  \leanref{Nat.add_zero}
+\end{lemma}
+
+To hide the name in the PDF, load \verb|\usepackage[hidden]{leanref}|.
+The package still records each reference and checks its placement.
+
+\topic{What the author can check}
+LaTeX checks that every registered instance contains a reference and that each
+reference is in a registered environment. It writes \texttt{paper.leanref}
+beside the other build outputs.
+
+To verify that a name exists, use the
+\href{https://github.com/yuntauhuang/LeanRef}{LeanRef command-line checker}.
+From its checkout, point it at the main file and the Lake project.
+
+\begin{Code}
+lake exe leanref check ../article/paper.tex --project ../proofs
+\end{Code}
+
+The checker typesets the paper, builds the project, and locates the declaration.
+Compare its Lean type with the paper's assumptions and conclusion.
+\bottomline
+
+\newpage
+\masthead{Reference}
+\heading{Choosing what to check}
+
+\topic{Register an environment in the preamble}
+\verb|\LeanRefDeclareEnvironment{theorem}| applies to every instance of
+\texttt{theorem}. Define the environment with your usual class or package.
+Register \texttt{lemma}, \texttt{definition}, or a custom name the same way.
+Registering a name twice has no additional effect.
+
+An unregistered environment may appear without any reference. For example,
+you can register numbered theorems while leaving remarks and proofs alone.
+
+\topic{Cite one or more declarations}
+Give \verb|\leanref| a literal Lean name, including its namespace. Type
+underscores directly. The argument is read as text, so macros inside the
+name are not expanded. A declaration may occur in several statements.
+
+\begin{Code}
+\begin{theorem}
+  Doubling preserves zero and addition.
+  \leanref{Paper.double_zero}
+  \leanref{Paper.double_add}
+\end{theorem}
+\end{Code}
+
+The \href{https://github.com/yuntauhuang/LeanRef/tree/main/examples/basic}{worked example}
+includes both Lean proofs. Its lemma and theorem share the first declaration.
+
+\topic{Place the reference directly inside the statement}
+Each nested instance needs its own reference. If a theorem contains a lemma,
+a reference inside the lemma belongs to that lemma alone. If the statement
+contains a display or a list, place the reference after the inner environment
+ends and before the statement ends.
+
+\topic{Check the complete manuscript}
+LeanRef follows the code TeX executes. It records references in files read by
+\verb|\input| and \verb|\include|. Comments, verbatim examples, and skipped
+chapters do not count. Remove \verb|\includeonly| before the final check.
+
+\topic{Common diagnostics}
+\textbf{LR001}\quad The indicated instance ended without a reference.
+Look at the opening line in the message, especially for nested statements.
+
+\textbf{LR002}\quad The current environment is unregistered.
+Move the reference into the statement it describes.
+
+\textbf{LR003}\quad The environment or declaration name is empty, or the
+checker could not parse the Lean name. Check spelling and punctuation.
+
+See the \href{https://github.com/yuntauhuang/LeanRef/blob/main/docs/checker.md}{checker reference}
+for build failures, unknown names, unfinished proofs, and axiom reports.
+\bottomline
+\end{document}
