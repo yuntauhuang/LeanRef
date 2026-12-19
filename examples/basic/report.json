@@ -1,11 +1,13 @@
 {
   "warnings": [],
+  "semanticEquivalence": "not_checked",
   "project": "examples/basic",
   "paper": "examples/basic/paper.tex",
   "ok": true,
   "modules": [
     "Paper"
   ],
+  "mode": "default",
   "errors": [],
   "environments": [
     {
@@ -13,12 +15,24 @@
         {
           "name": "Paper.double",
           "line": 20,
-          "file": "paper.tex"
+          "file": "paper.tex",
+          "expected": {
+            "part": null,
+            "occurs": null,
+            "head": null,
+            "binders": null
+          },
+          "event": 5,
+          "checked": [
+            "axioms"
+          ]
         }
       ],
       "line": 18,
+      "kind": null,
       "id": 1,
       "file": "paper.tex",
+      "event": 4,
       "environment": "definition"
     },
     {
@@ -26,12 +40,24 @@
         {
           "name": "Paper.double_zero",
           "line": 25,
-          "file": "paper.tex"
+          "file": "paper.tex",
+          "expected": {
+            "part": null,
+            "occurs": null,
+            "head": null,
+            "binders": null
+          },
+          "event": 8,
+          "checked": [
+            "axioms"
+          ]
         }
       ],
       "line": 23,
+      "kind": null,
       "id": 2,
       "file": "paper.tex",
+      "event": 7,
       "environment": "lemma"
     },
     {
@@ -39,40 +65,80 @@
         {
           "name": "Paper.double_zero",
           "line": 6,
-          "file": "addition.tex"
+          "file": "addition.tex",
+          "expected": {
+            "part": null,
+            "occurs": null,
+            "head": null,
+            "binders": null
+          },
+          "event": 11,
+          "checked": [
+            "axioms"
+          ]
         },
         {
           "name": "Paper.double_add",
           "line": 7,
-          "file": "addition.tex"
+          "file": "addition.tex",
+          "expected": {
+            "part": null,
+            "occurs": null,
+            "head": null,
+            "binders": null
+          },
+          "event": 12,
+          "checked": [
+            "axioms"
+          ]
         }
       ],
       "line": 1,
+      "kind": null,
       "id": 3,
       "file": "addition.tex",
+      "event": 10,
       "environment": "theorem"
     }
   ],
+  "diagnostics": [],
   "declarations": {
     "Paper.double_zero": {
+      "occurs": {},
       "module": "Paper",
       "line": 5,
+      "kind": "theorem",
+      "head": "Eq",
       "file": "Paper.lean",
       "column": 9,
+      "binders": [],
       "axioms": []
     },
     "Paper.double_add": {
+      "occurs": {},
       "module": "Paper",
       "line": 7,
+      "kind": "theorem",
+      "head": "Eq",
       "file": "Paper.lean",
       "column": 9,
+      "binders": [
+        "Nat",
+        "Nat"
+      ],
       "axioms": []
     },
     "Paper.double": {
+      "occurs": {},
       "module": "Paper",
       "line": 3,
+      "kind": "definition",
+      "head": "Nat",
       "file": "Paper.lean",
       "column": 5,
+      "binders": [
+        "Nat"
+      ],
       "axioms": []
     }
   }

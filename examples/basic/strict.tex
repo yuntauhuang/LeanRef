@@ -1,0 +1,37 @@
+\documentclass[11pt,a5paper]{article}
+\usepackage[margin=18mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{leanref}
+\pagestyle{empty}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem*{remark}{Remark}
+\LeanRefDeclareEnvironment[kind=definition]{definition}
+\LeanRefDeclareEnvironment[kind=theorem]{theorem}
+\LeanRefDeclareEnvironment[kind=theorem]{lemma}
+
+\begin{document}
+\section*{Doubling natural numbers}
+\begin{definition}
+  For $n \in \mathbb{N}$, put $d(n) = n+n$.
+  \leanref[part=1/1,binders={Nat},head=Nat]{Paper.double}
+\end{definition}
+
+\begin{lemma}
+  We have $d(0)=0$.
+  \leanref[part=1/1,binders={},head=Eq,occurs={Paper.double:1}]{Paper.double_zero}
+\end{lemma}
+
+\begin{proof}
+  By definition, $d(0)=0+0=0$.
+\end{proof}
+
+\input{strict-addition}
+
+\begin{remark}
+  Thus $d$ is a monoid endomorphism of $(\mathbb{N},+,0)$.
+\end{remark}
+\end{document}

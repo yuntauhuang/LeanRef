@@ -10,9 +10,10 @@ Use Lean 4.23.0 with Lake and a TeX distribution providing pdfLaTeX. Run the fol
 lake build
 lake test
 lake exe leanref check examples/basic/paper.tex --project examples/basic
+lake exe leanref check examples/basic/strict.tex --project examples/basic --strict-refs
 ```
 
-The test suite compiles temporary TeX documents and Lake projects. Add a regression test in [Tests.lean](Tests.lean) for any change to validation rules. Include a failing case as well as a passing one. If you change the example, regenerate its PDF and JSON report, then check the line numbers quoted in the README.
+The test suite compiles temporary TeX documents and Lake projects. Add a regression test in [Tests.lean](Tests.lean) for any change to validation rules. Include a failing case as well as a passing one. Use `--json` to regenerate [report.json](examples/basic/report.json) and [strict-report.json](examples/basic/strict-report.json) after changing report fields. Both examples share the same Lean declarations and should have identical output when typeset with the same display option. CI checks the strict report with pdfLaTeX, XeLaTeX, and LuaLaTeX.
 
 ## Where to make changes
 
@@ -21,6 +22,8 @@ The test suite compiles temporary TeX documents and Lake projects. Add a regress
 | Environment hooks and reference display | [tex/leanref.sty](tex/leanref.sty) |
 | TeX invocation and trace parsing | [LeanRef/Document.lean](LeanRef/Document.lean) |
 | Lake build and Lean declaration lookup | [LeanRef/Project.lean](LeanRef/Project.lean) |
+| Option grammar and Lean type structure | [LeanRef/Expectations.lean](LeanRef/Expectations.lean) |
+| Group checks and mismatch diagnostics | [LeanRef/Check.lean](LeanRef/Check.lean) |
 | CLI and reports | [Main.lean](Main.lean) |
 
 The checker embeds the style at build time. The Lake input target tracks changes to the style. Keep the trace version and the parser in sync.

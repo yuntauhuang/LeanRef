@@ -1,4 +1,5 @@
 import Lake
+import LeanRef.Expectations
 import Lake.Load.Workspace
 import Lake.CLI.Build
 import Lean.DeclarationRange
@@ -17,7 +18,13 @@ structure Target where
   line : Option Nat
   column : Option Nat
   axioms : Array String
-  deriving ToJson
+  shape : Shape
+
+instance : ToJson Target where
+  toJson t := Json.mkObj [
+    ("module", toJson t.module), ("file", toJson t.file), ("line", toJson t.line),
+    ("column", toJson t.column), ("axioms", toJson t.axioms), ("kind", toJson t.shape.kind),
+    ("binders", toJson t.shape.binders), ("head", toJson t.shape.head), ("occurs", toJson t.shape.occurs)]
 
 structure Inspection where
   modules : Array String
@@ -82,7 +89,8 @@ private def position? (env : Environment) (name : Name) : Option Position := do
                declRangeExt.find? (level := .server) env name
   return ranges.selectionRange.pos
 
-private def locate (ws : Lake.Workspace) (env : Environment) (name mod : Name) : IO Target := do
+private def locate (ws : Lake.Workspace) (env : Environment) (name mod : Name)
+    (shape : Shape) : IO Target := do
   let path ← match ws.findTargetModule? mod with
     | some m => pure (some m.leanFile)
     | none => Lean.SearchPath.findModuleWithExt (ws.augmentedLeanSrcPath ++ [ws.lakeEnv.lean.srcDir]) "lean" mod
@@ -90,6 +98,7 @@ private def locate (ws : Lake.Workspace) (env : Environment) (name mod : Name) :
   let (_, state) := ((CollectAxioms.collect name).run env).run {}
   return {
     module := mod.toString
+    shape
     file := path.map fun p => (Lake.relPathFrom ws.root.dir p).toString
     line := pos.map (·.line)
     column := pos.map (·.column + 1)
@@ -97,7 +106,7 @@ private def locate (ws : Lake.Workspace) (env : Environment) (name mod : Name) :
   }
 
 private def inspectGroup (ws : Lake.Workspace) (mods : Array Lake.Module)
-    (names : Array Name) (initial : Inspection) : IO Inspection := do
+    (names : Array Name) (requests : NameMap NameSet) (initial : Inspection) : IO Inspection := do
   if mods.isEmpty then return initial
   let env ← importModules (mods.map fun m => {module := m.name}) {}
   let mut report := initial
@@ -112,19 +121,21 @@ private def inspectGroup (ws : Lake.Workspace) (mods : Array Lake.Module)
         let message := s!"{m.relLeanFile}{pos}: {c.name} uses sorryAx"
         report := {report with unfinished := report.unfinished.push message}
   for name in names do
-    if (env.find? name).isNone then continue
+    let some decl := env.find? name | continue
     let some idx := env.getModuleIdxFor? name | continue
     let some entry := env.header.modules[idx]? | continue
     if let some prev := report.declarations.find? name then
       if prev.module != entry.module.toString then
         throw <| IO.userError s!"Ambiguous declaration '{name}' in {prev.module} and {entry.module}."
       continue
-    let target ← locate ws env name entry.module
+    let shape := inspectShape decl ((requests.find? name).getD {})
+    let target ← locate ws env name entry.module shape
     report := {report with declarations := report.declarations.insert name target}
   return report
 
 /-- Import the built project, never interpolating the paper's strings into Lean source. -/
-def inspectProject (project : FilePath) (names : Array Name) : IO Inspection := do
+def inspectProject (project : FilePath) (names : Array Name)
+    (requests : NameMap NameSet := {}) : IO Inspection := do
   let oldDir ← IO.currentDir
   let oldPath ← searchPathRef.get
   try
@@ -136,9 +147,9 @@ def inspectProject (project : FilePath) (names : Array Name) : IO Inspection := 
     -- Executables have private module keys and commonly define independent
     -- 'main' declarations. They need separate Lean environments.
     let (libs, exes) := mods.partition (fun m => m.name == m.keyName)
-    let mut report ← inspectGroup ws libs names {modules := mods.map (·.name.toString)}
+    let mut report ← inspectGroup ws libs names requests {modules := mods.map (·.name.toString)}
     for exe in exes do
-      report ← inspectGroup ws #[exe] names report
+      report ← inspectGroup ws #[exe] names requests report
     return report
   finally
     searchPathRef.set oldPath

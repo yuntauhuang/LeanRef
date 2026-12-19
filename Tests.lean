@@ -1,4 +1,4 @@
-import LeanRef.Document
+import LeanRef
 
 open Lean LeanRef System
 
@@ -144,15 +144,184 @@ end Proof
   let usage ← runCLI dir #["check", "paper.tex", "--engine", "unsupported"] 2
   expect (containsText usage.compress "Unsupported") "invalid CLI options have exit code 2"
 
-def main : IO Unit := do
-  expect ((parseTrace #["LeanRef/0.1", "B|1|1|paper.tex|a", "END"]).toOption.isNone)
-    "partial records fail closed"
-  expect ((parseTrace #["LeanRef/0.1", "B|1|1|paper.tex|a", "B|2|2|paper.tex|b",
-    "R|1|3|paper.tex|Foo.bar", "E|2", "E|1", "END"]).toOption.isNone)
+private def testOptions : IO Unit := do
+  let some e := (parseExpectations
+      "part = 1/2, binders={implicit:@sort, strictImplicit:Nat, inst:Mul, @var, Eq}, head=Eq, occurs={P.d:3, Q.f:1}").toOption
+    | throw <| IO.userError "Valid reference rejected."
+  expect (e.complete && e.part.map toString == some "1/2" &&
+    e.binders == some #["implicit:@sort", "strictImplicit:Nat", "inst:Mul", "@var", "Eq"] &&
+    (e.occurs.bind fun m => m.find? `P.d) == some 3 && (e.occurs.bind fun m => m.find? `Q.f) == some 1)
+    "parse literal keys, nested lists and multiple constants"
+  let empty := (parseExpectations "binders={}").toOption.bind (·.binders)
+  let omitted := (parseExpectations "").toOption.bind (·.binders)
+  expect (empty == some #[] && omitted.isNone) "zero binders differ from an omitted constraint"
+  for bad in ["binder={}", "kind=theorem", "head=Eq,head=Eq", "head=", "head={}", "binders=",
+              "binders={Nat,}", "binders={Nat", "binders={wrong:Nat}", "binders={@any}",
+              "part=1/0", "part=0/1", "part=1/2/3", "part=2/1", "part=-1/2", "occurs={X:0}",
+              "occurs={X:2,X:3}", "occurs={}", "occurs={A..B:1}", "head=Eq,"] do
+    if (parseExpectations bad).toOption.isSome then throw <| IO.userError s!"Invalid option passed: {bad}"
+  expect (["kind=axiom", "kind=", "kind=theorem,kind=theorem", "part=1/1"].all
+     fun bad => (parseRegistration bad).toOption.isNone) "invalid registration and reference options fail"
+  let trace := #["LeanRef/0.2", "D|1|t.tex|a|kind=theorem", "B|1|1|t.tex|a"]
+  let ref := "R|1|2|t.tex|Test.x|head=Eq"
+  let finish := #["E|1", "END"]
+  expect ((parseTrace #["LeanRef/0.1", "END"]).toOption.isNone &&
+    (parseTrace (trace ++ #[ref, "E|1"])).toOption.isNone &&
+    (parseTrace (trace ++ #["R|1|2|t.tex|Test.x"] ++ finish)).toOption.isNone)
+    "obsolete, incomplete and truncated traces fail closed"
+  expect ((parseTrace (trace ++ #["B|2|2|t.tex|a", ref, "E|2"] ++ finish)).toOption.isNone)
     "a trace cannot assign an inner reference to its parent"
+  expect ((parseTrace (trace ++ #["R|1|2|bad!x.tex|Test.x|"] ++ finish)).toOption.isNone)
+    "reject malformed escapes"
+  let some doc := (parseTrace (trace ++ #["R|1|2|a!pb!!p.tex|Test.α|binders={}"] ++ finish)).toOption
+    | throw <| IO.userError "Invalid decoded trace."
+  expect (doc[0]!.references[0]!.file == "a|b!p.tex") "trace escaping is reversible"
+
+private def diagnostic (j : Json) (code : String) (name : String := "") : IO Json := do
+  for d in ((j.getObjValD "diagnostics").getArr?.toOption.getD #[]) do
+    if d.getObjValD "code" == toJson code && (name == "" || d.getObjValD "name" == toJson name) then
+      return d
+  throw <| IO.userError s!"Missing {code} {name} in {j.compress}"
+
+private def strictArticle (body : String) : String :=
+  (article body).replace r"\LeanRefDeclareEnvironment{claim}" r"\LeanRefDeclareEnvironment[kind=theorem]{claim}"
+
+private def claim (options name : String) : String :=
+  "\\begin{claim}Test.\\leanref[" ++ options ++ "]{" ++ name ++ "}\\end{claim}\n"
+
+
+private def testStrict (dir : FilePath) : IO Unit := do
+  IO.FS.createDirAll dir
+  let sample := (← IO.currentDir) / "examples" / "basic"
+  for f in ["lakefile.toml", "lean-toolchain", "paper.tex", "addition.tex", "strict.tex", "strict-addition.tex"] do
+    IO.FS.writeFile (dir / f) (← IO.FS.readFile (sample / f))
+  let more := r"
+namespace Paper
+theorem restricted (m n : Nat) (_h : m = 0) : double (m+n) = double m + double n := double_add m n
+theorem reflexive (m n : Nat) : double (m+n) = double (m+n) := rfl
+theorem collision (m n : Nat) : double (m+n) = double (m+n) + double 0 := rfl
+theorem helperOnly (m n : Nat) : m+n = n+m := by
+  have aux := double_add m n
+  exact Nat.add_comm _ _
+theorem reverse_comm {α : Type} [Mul α] (x y : α) (h : y*x = x*y) : x*y = y*x := h.symm
+theorem renamed {β : Type} [Mul β] (a b : β) (p : b*a = a*b) : a*b = b*a := p.symm
+theorem explicit (α : Type) [Mul α] (x y : α) (h : y*x = x*y) : x*y = y*x := h.symm
+axiom premise : True
+theorem assumed : True := premise
+theorem transitive : True := assumed
+opaque data : Nat := 0
+end Paper
+"
+  IO.FS.writeFile (dir / "Paper.lean") ((← IO.FS.readFile (sample / "Paper.lean")) ++ more)
+  let basic := #["check", "paper.tex"]
+  let strict := #["check", "strict.tex", "--strict-refs"]
+  let original ← runCLI dir basic 0
+  let oldShape := (original.getObjValD "declarations").getObjValD "Paper.double_add"
+  expect (oldShape.getObjValD "binders" == toJson #["Nat", "Nat"] &&
+          oldShape.getObjValD "head" == toJson "Eq") "legacy documents expose the compiled shape"
+  let old ← runCLI dir (basic.push "--strict-refs") 1
+  let _ ← diagnostic old "LR014" "Paper.double"
+  let good ← runCLI dir strict 0
+  let decls := good.getObjValD "declarations"
+  let count := fun n => ((decls.getObjValD n).getObjValD "occurs").getObjValD "Paper.double"
+  expect (good.getObjValD "mode" == toJson "strict-refs" && count "Paper.double_zero" == toJson 1 &&
+    count "Paper.double_add" == toJson 3 && good.getObjValD "semanticEquivalence" == toJson "not_checked")
+    "legacy and strict papers, reused declarations and conclusion counts"
+  let chapter := dir / "strict-addition.tex"
+  let addition ← IO.FS.readFile chapter
+  let change := fun (name code field : String) (actual : Json) => do
+    IO.FS.writeFile chapter (addition.replace "Paper.double_add" name)
+    let j ← runCLI dir strict 1
+    let d ← diagnostic j code name
+    expect (d.getObjValD "field" == toJson field && d.getObjValD "actual" == actual &&
+            d.getObjValD "file" == toJson "strict-addition.tex" && d.getObjValD "line" == toJson 7 &&
+            d.getObjValD "part" == toJson "2/2") s!"{code} {name} with exact field, location and actual value"
+    return d
+  let _ ← change "Paper.double" "LR010" "kind" (toJson "definition")
+  let _ ← change "Nat.add_comm" "LR013" "occurs.Paper.double" (toJson 0)
+  let _ ← change "Paper.reflexive" "LR013" "occurs.Paper.double" (toJson 2)
+  let _ ← change "Paper.helperOnly" "LR013" "occurs.Paper.double" (toJson 0)
+  let d ← change "Paper.restricted" "LR011" "binders" (toJson #["Nat", "Nat", "Eq"])
+  expect (d.getObjValD "expected" == toJson #["Nat","Nat"]) "extra hypothesis in the Lean type"
+  let line := r"\leanref[part=2/2,binders={Nat,Nat},head=Eq,occurs={Paper.double:3}]{Paper.double_add}"
+  IO.FS.writeFile chapter (addition.replace line "")
+  let missing ← diagnostic (← runCLI dir strict 1) "LR009"
+  expect (missing.getObjValD "line" == toJson 1 &&
+    containsText (missing.getObjValD "message").compress "2/2") "missing part points to the environment opening"
+  for variant in [addition.replace "d(m)+d(n)." "d(m)+d(n)+1.",
+                  addition.replace "Paper.double_add" "Paper.collision"] do
+    IO.FS.writeFile chapter variant
+    let j ← runCLI dir strict 0
+    expect (j.getObjValD "semanticEquivalence" == toJson "not_checked")
+      "a changed TeX formula or matching shape never certifies semantic equivalence"
+  IO.FS.writeFile chapter addition
+  let run := fun (doc : String) (enforce : Bool) (status : UInt32) => do
+    IO.FS.writeFile (dir / "paper.tex") doc
+    runCLI dir (if enforce then basic.push "--strict-refs" else basic) status
+  let poly := "part=1/1,binders={implicit:@sort,inst:Mul,@var,@var,Eq},head=Eq"
+  let theoremRef := "part=1/1,binders={},head=Eq,occurs={Paper.double:1}"
+  let both := strictArticle <| claim poly "Paper.reverse_comm" ++ claim poly "Paper.renamed" ++
+    r"\begin{claim}Outer.
+      \begin{claim}Inner.\leanref[part=1/1, binders={}, head=Eq,
+        occurs={Paper.double:1, Eq:1}]{Paper.double_zero}\end{claim}
+      \leanref[part=2/2,binders={Nat,Nat},head=Eq]{Paper.double_add}
+      \leanref[part=1/2,binders={},head=Eq,occurs={Paper.double:1}]{Paper.double_zero}
+    \end{claim}"
+  let nested ← run both true 0
+  let shared := (nested.getObjValD "declarations").getObjValD "Paper.double_zero"
+  expect ((shared.getObjValD "occurs").getObjValD "Eq" == toJson 1 &&
+    (shared.getObjValD "occurs").getObjValD "Paper.double" == toJson 1)
+    "hidden, nested, multiline references, out-of-order parts, renamed variables and merged requests"
+  let wrong := strictArticle <|
+    claim poly "Paper.explicit" ++ claim (poly.replace ",Eq}" "}") "Paper.reverse_comm" ++
+    claim "part=1/1,binders={},head=Iff" "Paper.double_zero" ++
+    claim "part=1/1,binders={},head=Nat" "Paper.data"
+  let mismatches ← run wrong false 1
+  let _ ← diagnostic mismatches "LR011" "Paper.explicit"
+  let _ ← diagnostic mismatches "LR011" "Paper.reverse_comm"
+  let _ ← diagnostic mismatches "LR010" "Paper.data"
+  let head ← diagnostic mismatches "LR012" "Paper.double_zero"
+  expect (head.getObjValD "expected" == toJson "Iff" && head.getObjValD "actual" == toJson "Eq")
+    "default mode checks every supplied constraint and collects independent failures"
+  let _ ← run ((strictArticle (claim "part=1/1,binders={},head=@sort" "Nat")).replace
+    "kind=theorem" "kind=inductive") true 0
+  let missingField := strictArticle (claim "part=1/1,head=Eq" "Paper.double_zero")
+  let _ ← run missingField false 0
+  let _ ← diagnostic (← run missingField true 1) "LR014" "Paper.double_zero"
+  let ax := strictArticle (claim "part=1/1,binders={},head=True" "Paper.transitive")
+  let warning ← diagnostic (← run ax false 0) "LR015"
+  let fatal ← diagnostic (← run ax true 1) "LR015"
+  expect (warning.getObjValD "severity" == toJson "warning" && fatal.getObjValD "severity" == toJson "error")
+    "additional transitive axioms are fatal in strict mode"
+  let _ ← diagnostic (← run (article "Plain text.") false 0) "LR014"
+  let _ ← diagnostic (← run (article "Plain text.") true 1) "LR014"
+  let _ ← diagnostic (← run (strictArticle (claim theoremRef "No.such")) true 1) "LR005"
+  let typo := strictArticle (claim "part=1/1,binder={},head=Eq" "Paper.double_zero")
+  for enforce in [false, true] do
+    let _ ← diagnostic (← run typo enforce 1) "LR008"
+  let conflict := (article "Test").replace r"\begin{document}"
+    r"\LeanRefDeclareEnvironment[kind=definition]{claim}\begin{document}"
+  let _ ← diagnostic (← run conflict false 1) "LR008"
+  let _ ← diagnostic (← run (strictArticle r"\begin{claim}A\end{claim}") true 1) "LR001"
+  let _ ← diagnostic (← run (strictArticle r"\begin{note}\leanref{Paper.double}\end{note}") true 1) "LR002"
+  expect true "empty coverage, missing fields, invalid keys, conflicting registration and TeX failures"
+  let badParts := article r"
+    \begin{claim}\leanref[part=1/2]{Paper.double_zero}\leanref[part=1/2]{Paper.double_add}\end{claim}
+    \begin{claim}\leanref[part=1/2]{Paper.double_zero}\leanref[part=2/3]{Paper.double_add}\end{claim}
+    \begin{claim}\leanref[part=1/2]{Paper.double_zero}\leanref{Paper.double_add}\end{claim}
+    \begin{claim}\leanref[part=1/2]{Paper.double_zero}\leanref[part=2/2]{Paper.double_zero}\end{claim}
+    \begin{claim}\leanref[part=1/99999999999999999]{Paper.double_zero}\end{claim}"
+  let parts ← run badParts false 1
+  let ds := (parts.getObjValD "diagnostics").getArr?.toOption.getD #[]
+  expect (ds.size == 5 && ds.all (fun d => d.getObjValD "code" == toJson "LR009"))
+    "duplicate parts, conflicting totals, mixed groups, repeated names and huge denominators"
+
+def main : IO Unit := do
+  testOptions
   IO.FS.withTempDir fun tmp => do
     let dir := tmp / "trusted project"
     IO.FS.createDirAll dir
     testTeX dir
     testProject dir
+    testStrict (tmp / "strict paper")
   IO.println "All LeanRef tests passed."

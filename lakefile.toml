@@ -1,6 +1,6 @@
 name = "leanref"
-version = "0.1.0"
-description = "Check links between LaTeX documents and Lean 4 declarations"
+version = "0.2.0"
+description = "Check LaTeX references against the structure of compiled Lean 4 declarations"
 license = "MIT"
 defaultTargets = ["leanref"]
 testDriver = "leanrefTests"
