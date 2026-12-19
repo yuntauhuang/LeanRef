@@ -1,80 +1,77 @@
 # LeanRef
 
-**Link a statement in a LaTeX paper to the Lean 4 declarations that formalize it.** LeanRef prints the declaration names in the PDF and checks that each one exists in the compiled project. Its report takes a reviewer from a line in the paper to a line in the Lean source.
+**Check the Lean 4 references in a LaTeX paper.** LeanRef links each theorem, lemma, or definition to compiled Lean declarations. It can flag a missing subclaim, a theorem with an extra hypothesis, or a citation that points to a definition where you expected a theorem.
 
-For example, a theorem about doubling natural numbers makes two claims. Each has its own proof.
-
-```latex
-\begin{theorem}
-  Doubling preserves zero and addition.
-  \leanref{Paper.double_zero}
-  \leanref{Paper.double_add}
-\end{theorem}
-```
-
-In the [sample paper](examples/basic/paper.pdf), the checker resolves both references.
-
-```text
-addition.tex:1  theorem #3
-  addition.tex:6  Paper.double_zero -> Paper.lean:5:9
-  addition.tex:7  Paper.double_add -> Paper.lean:7:9
-```
-
-Compare the [theorem](examples/basic/addition.tex) with the [Lean proofs](examples/basic/Paper.lean#L5-L9). LeanRef verifies the links and builds the project. A reviewer still needs to compare the hypotheses, quantifiers, and conclusions.
+Keep your document class, formulas, and proofs. Add references to the statements you want to check. Readers see the Lean names in the PDF, and the command-line report connects each citation to its source location.
 
 ## Try it
 
-Install [Lean 4 via elan](https://lean-lang.org/install/) and a recent TeX distribution with pdfLaTeX. This release targets **Lean 4.23.0**. Lake reads the pinned version from `lean-toolchain`. The example uses the standard AMS and `geometry` packages.
+Use Lean 4.23.0 via elan and a recent TeX distribution with pdfLaTeX, the AMS packages, and `geometry`. From a checkout of LeanRef, run the [strict example](examples/basic/strict.tex).
 
 ```sh
 git clone https://github.com/yuntauhuang/LeanRef.git
 cd LeanRef
-lake exe leanref check examples/basic/paper.tex --project examples/basic
+lake exe leanref check examples/basic/strict.tex --project examples/basic --strict-refs
 ```
 
-The first run builds the checker. It supplies its own copy of the LaTeX package, so the example needs no TeX configuration. Expect this last line.
+The first run builds the checker, which supplies its own copy of the LaTeX package. The last two lines summarize the result.
 
 ```text
-PASS  environments 3 | references 4 | declarations 3 | project modules 1
+PASS  strict-refs | environments 3 | references 4 | declarations 3 | project modules 1
+Complete annotations 4/4 | occurrence checks 3/4 | semantic equivalence not checked
 ```
 
-The lemma and theorem both cite `Paper.double_zero`. That is why four references resolve to three distinct declarations.
+The example's lemma and theorem both cite `Paper.double_zero`. Four references lead to three distinct declarations.
 
-## Use it in your paper
+## Check a statement
 
-**1. Choose the environments to check.** Keep your document class and theorem definitions. Load `leanref` in the preamble and register each environment by its LaTeX name.
+Suppose your paper claims that doubling preserves zero and addition. The [Lean project](examples/basic/Paper.lean) proves these identities separately. Register the theorem environment in the preamble after loading your usual theorem package.
 
 ```latex
 \usepackage{leanref}
-\LeanRefDeclareEnvironment{theorem}
-\LeanRefDeclareEnvironment{lemma}
+\newtheorem{theorem}{Theorem}
+\LeanRefDeclareEnvironment[kind=theorem]{theorem}
 ```
 
-**2. Add references.** Put at least one `\leanref{...}` directly inside each registered instance, as in the example above. Copy names exactly from Lean, including namespaces and literal underscores. You can cite a declaration more than once. An unregistered environment such as `remark` needs no reference.
+If your class already defines `theorem`, omit the `\newtheorem` line. Write the two references directly inside the theorem.
 
-**3. Check the main document against the Lake project.** Run this from the LeanRef checkout, replacing the two paths with yours.
+```latex
+\begin{theorem}
+  For all natural numbers $m,n$,
+  \[
+    d(0)=0,\qquad d(m+n)=d(m)+d(n).
+  \]
+  \leanref[part=1/2,binders={},head=Eq,occurs={Paper.double:1}]{Paper.double_zero}
+  \leanref[part=2/2,binders={Nat,Nat},head=Eq,occurs={Paper.double:3}]{Paper.double_add}
+\end{theorem}
+```
+
+The second identity has two natural number parameters, an equality as its conclusion, and three uses of `Paper.double`. Replacing the citation with `Nat.add_comm` keeps the parameters and equality but loses all three uses. LeanRef reports `LR013` at the reference. Deleting that reference leaves part 2 missing and triggers `LR009`.
+
+Choose the expected structure from the paper first. If a check fails, compare the paper, the reference, and the Lean type before changing any annotation.
+
+## Use it in your project
+
+Run the checker from the LeanRef checkout. Paths are relative to the directory where you start the command.
 
 ```sh
-lake exe leanref check ../article/main.tex --project ../proofs
+lake exe leanref check ../article/main.tex --project ../proofs --strict-refs --json
 ```
 
-Use `--engine xelatex` or `--engine lualatex` to match your paper. On Windows, `.\leanref.cmd check` accepts the same arguments. Only run checks on trusted inputs. The check runs TeX and project build code.
+- **Default mode** accepts existing `\LeanRefDeclareEnvironment{theorem}` and `\leanref{Paper.double_add}` syntax. It checks every constraint you supply. Try it on the [original example](examples/basic/paper.tex) with `lake exe leanref check examples/basic/paper.tex --project examples/basic`.
+- **Strict mode** requires `kind` on each executed registration and `part`, `binders`, and `head` on each reference. Use `part=1/1` for a single declaration. `occurs` is optional for theorems. Empty coverage and extra axioms fail the check.
+- **Automation** can read the [JSON report](examples/basic/strict-report.json). Each diagnostic has a code and severity. A mismatch also includes its location and expected and actual values. Exit codes are 0 for success, 1 for check or runtime failures, and 2 for invalid arguments.
+- **Typesetting** uses [leanref.sty](tex/leanref.sty) beside the main TeX file or on the TeX search path. The PDF shows only the Lean names. Use `\usepackage[hidden]{leanref}` to hide them. Annotations stay active in either layout. For the checker, select `--engine xelatex` or `--engine lualatex` if needed.
 
-**4. Typeset your PDF.** For ordinary LaTeX builds, put [leanref.sty](tex/leanref.sty) beside the main `.tex` file or on your TeX search path. Use `\usepackage[hidden]{leanref}` to omit names from the PDF while keeping the checks. Typesetting alone checks placement and coverage. The command-line checker also verifies the Lean declarations.
+## What a pass means
 
-## Review the result
+LeanRef checks the registered environments executed in this TeX run, builds the Lake project, resolves the names, checks for unfinished proofs, and compares annotations against compiled declaration types. It also reports the axioms used by each cited declaration.
 
-The checker fails on missing or misplaced references, unknown declarations, project build errors, and unfinished proofs in project modules. It also rejects a referenced declaration that depends on `sorryAx` and warns about extra axioms. Only environments executed in the current TeX run contribute to coverage. Check the full paper before release.
+**A passing report does not establish that the prose or formulas match Lean.** A change to the printed equation can leave all annotations intact. Different Lean statements can also share the same structure. Check the mathematical correspondence separately. Only run LeanRef on trusted documents and projects, since the checker runs both TeX and project build code.
 
-For automation, use `--json` and check the exit status. The [sample report](examples/basic/report.json) records the source locations and axiom dependencies of each declaration.
-
-```sh
-lake exe leanref check examples/basic/paper.tex --project examples/basic --json
-```
-
-- [LaTeX manual](tex/leanref.pdf) covers registration, nesting, and display options.
-- [Checker reference](docs/checker.md) explains verification scope, diagnostics, JSON, and exit codes.
-- [Contributing](CONTRIBUTING.md) describes the build, test suite, and package checks.
+- [LaTeX manual](tex/leanref.pdf) covers registration, placement, and examples.
+- [Checker reference](docs/checker.md) explains matching rules, diagnostics, and report fields.
+- [Contributing](CONTRIBUTING.md) describes the build, tests, and packaging.
 
 ## License
 
