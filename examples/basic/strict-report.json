@@ -1,0 +1,179 @@
+{
+  "warnings": [],
+  "semanticEquivalence": "not_checked",
+  "project": "examples/basic",
+  "paper": "examples/basic/strict.tex",
+  "ok": true,
+  "modules": [
+    "Paper"
+  ],
+  "mode": "strict-refs",
+  "errors": [],
+  "environments": [
+    {
+      "references": [
+        {
+          "name": "Paper.double",
+          "line": 20,
+          "file": "strict.tex",
+          "expected": {
+            "part": "1/1",
+            "occurs": null,
+            "head": "Nat",
+            "binders": [
+              "Nat"
+            ]
+          },
+          "event": 5,
+          "checked": [
+            "axioms",
+            "part",
+            "kind",
+            "binders",
+            "head"
+          ]
+        }
+      ],
+      "line": 18,
+      "kind": "definition",
+      "id": 1,
+      "file": "strict.tex",
+      "event": 4,
+      "environment": "definition"
+    },
+    {
+      "references": [
+        {
+          "name": "Paper.double_zero",
+          "line": 25,
+          "file": "strict.tex",
+          "expected": {
+            "part": "1/1",
+            "occurs": {
+              "Paper.double": 1
+            },
+            "head": "Eq",
+            "binders": []
+          },
+          "event": 8,
+          "checked": [
+            "axioms",
+            "part",
+            "kind",
+            "binders",
+            "head",
+            "occurs"
+          ]
+        }
+      ],
+      "line": 23,
+      "kind": "theorem",
+      "id": 2,
+      "file": "strict.tex",
+      "event": 7,
+      "environment": "lemma"
+    },
+    {
+      "references": [
+        {
+          "name": "Paper.double_zero",
+          "line": 6,
+          "file": "strict-addition.tex",
+          "expected": {
+            "part": "1/2",
+            "occurs": {
+              "Paper.double": 1
+            },
+            "head": "Eq",
+            "binders": []
+          },
+          "event": 11,
+          "checked": [
+            "axioms",
+            "part",
+            "kind",
+            "binders",
+            "head",
+            "occurs"
+          ]
+        },
+        {
+          "name": "Paper.double_add",
+          "line": 7,
+          "file": "strict-addition.tex",
+          "expected": {
+            "part": "2/2",
+            "occurs": {
+              "Paper.double": 3
+            },
+            "head": "Eq",
+            "binders": [
+              "Nat",
+              "Nat"
+            ]
+          },
+          "event": 12,
+          "checked": [
+            "axioms",
+            "part",
+            "kind",
+            "binders",
+            "head",
+            "occurs"
+          ]
+        }
+      ],
+      "line": 1,
+      "kind": "theorem",
+      "id": 3,
+      "file": "strict-addition.tex",
+      "event": 10,
+      "environment": "theorem"
+    }
+  ],
+  "diagnostics": [],
+  "declarations": {
+    "Paper.double_zero": {
+      "occurs": {
+        "Paper.double": 1
+      },
+      "module": "Paper",
+      "line": 5,
+      "kind": "theorem",
+      "head": "Eq",
+      "file": "Paper.lean",
+      "column": 9,
+      "binders": [],
+      "axioms": []
+    },
+    "Paper.double_add": {
+      "occurs": {
+        "Paper.double": 3
+      },
+      "module": "Paper",
+      "line": 7,
+      "kind": "theorem",
+      "head": "Eq",
+      "file": "Paper.lean",
+      "column": 9,
+      "binders": [
+        "Nat",
+        "Nat"
+      ],
+      "axioms": []
+    },
+    "Paper.double": {
+      "occurs": {},
+      "module": "Paper",
+      "line": 3,
+      "kind": "definition",
+      "head": "Nat",
+      "file": "Paper.lean",
+      "column": 5,
+      "binders": [
+        "Nat"
+      ],
+      "axioms": []
+    }
+  }
+}
