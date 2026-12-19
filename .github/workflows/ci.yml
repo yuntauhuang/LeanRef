@@ -20,18 +20,24 @@ jobs:
       - name: Install TeX
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends texlive-latex-recommended texlive-fonts-recommended lmodern
+          sudo apt-get install -y --no-install-recommends texlive-latex-recommended texlive-fonts-recommended texlive-xetex texlive-luatex lmodern
       - name: Build and test
         uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
         with:
           auto-config: "false"
           build: "true"
           test: "true"
-      - name: Verify the worked example
+      - name: Verify the legacy example
         run: |
           lake exe leanref check examples/basic/paper.tex --project examples/basic --json > "$RUNNER_TEMP/report.json"
           diff -u <(jq -S . examples/basic/report.json) <(jq -S . "$RUNNER_TEMP/report.json")
+      - name: Verify the strict example with each TeX engine
+        run: |
+          for engine in pdflatex xelatex lualatex; do
+            lake exe leanref check examples/basic/strict.tex --project examples/basic --engine "$engine" --strict-refs --json > "$RUNNER_TEMP/strict-$engine.json"
+            diff -u <(jq -S . examples/basic/strict-report.json) <(jq -S . "$RUNNER_TEMP/strict-$engine.json")
+          done
       - name: Build the CTAN archive and check the manual's live example
         run: |
           python3 scripts/package.py
-          lake exe leanref check tex/leanref.tex --project examples/basic
+          lake exe leanref check tex/leanref.tex --project examples/basic --strict-refs
