@@ -13,14 +13,14 @@
   pdfauthor={yuntauhuang},pdftitle={LeanRef | LaTeX package manual},
   pdfsubject={Linking mathematical statements to Lean 4 declarations}}
 \newtheorem{lemma}{Lemma}
-\LeanRefDeclareEnvironment{lemma}
+\LeanRefDeclareEnvironment[kind=theorem]{lemma}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{5pt}
 \setlength{\emergencystretch}{2em}
 \pagestyle{empty}
 \newcommand{\masthead}[1]{%
   {\sffamily\small\bfseries\color{Accent}LeanRef\quad/\quad #1\hfill
-    \mdseries Version 0.1.0\enspace\textperiodcentered\enspace 18 December 2026}\par
+    \mdseries Version 0.2.0\enspace\textperiodcentered\enspace 19 December 2026}\par
   \vspace{5pt}{\color{Rule}\hrule height .65pt}\vspace{12pt}}
 \newcommand{\heading}[1]{%
   {\sffamily\bfseries\fontsize{24}{28}\selectfont #1\par}\vspace{2pt}}
@@ -52,12 +52,12 @@ without installing Lean.
 \usepackage{amsthm}
 \usepackage{leanref}
 \newtheorem{lemma}{Lemma}
-\LeanRefDeclareEnvironment{lemma}
+\LeanRefDeclareEnvironment[kind=theorem]{lemma}
 
 \begin{document}
 \begin{lemma}
   For every natural number $n$, we have $n+0=n$.
-  \leanref{Nat.add_zero}
+  \leanref[part=1/1,binders={Nat},head=Eq]{Nat.add_zero}
 \end{lemma}
 \end{document}
 \end{Code}
@@ -65,7 +65,7 @@ without installing Lean.
 \topic{What the reader sees}
 \begin{lemma}
   For every natural number $n$, we have $n+0=n$.
-  \leanref{Nat.add_zero}
+  \leanref[part=1/1,binders={Nat},head=Eq]{Nat.add_zero}
 \end{lemma}
 
 To hide the name in the PDF, load \verb|\usepackage[hidden]{leanref}|.
@@ -78,14 +78,14 @@ beside the other build outputs.
 
 To verify that a name exists, use the
 \href{https://github.com/yuntauhuang/LeanRef}{LeanRef command-line checker}.
-From its checkout, point it at the main file and the Lake project.
+From its checkout, supply the main document and the Lake project.
 
 \begin{Code}
-lake exe leanref check ../article/paper.tex --project ../proofs
+lake exe leanref check paper.tex --project ../proofs --strict-refs
 \end{Code}
 
-The checker typesets the paper, builds the project, and locates the declaration.
-Compare its Lean type with the paper's assumptions and conclusion.
+The checker compares the annotations with the compiled declaration. Check the
+meaning of the prose and formulas separately.
 \bottomline
 
 \newpage
@@ -96,10 +96,10 @@ Compare its Lean type with the paper's assumptions and conclusion.
 \verb|\LeanRefDeclareEnvironment{theorem}| applies to every instance of
 \texttt{theorem}. Define the environment with your usual class or package.
 Register \texttt{lemma}, \texttt{definition}, or a custom name the same way.
-Registering a name twice has no additional effect.
+Repeated registrations must agree.
 
-An unregistered environment may appear without any reference. For example,
-you can register numbered theorems while leaving remarks and proofs alone.
+Unregistered environments may appear without a reference. In default mode,
+you can keep the original syntax and add annotations one reference at a time.
 
 \topic{Cite one or more declarations}
 Give \verb|\leanref| a literal Lean name, including its namespace. Type
@@ -140,5 +140,61 @@ checker could not parse the Lean name. Check spelling and punctuation.
 
 See the \href{https://github.com/yuntauhuang/LeanRef/blob/main/docs/checker.md}{checker reference}
 for build failures, unknown names, unfinished proofs, and axiom reports.
+\bottomline
+
+\newpage
+\masthead{Structural checks}
+\heading{Describe the expected declaration}
+
+\topic{Label the environment}
+Add \verb|kind=theorem| for theorems and lemmas, \verb|kind=definition| for safe
+definitions, or \verb|kind=inductive| for inductive types and structures. Keep
+the environment names used by your class.
+
+\begin{Code}
+\LeanRefDeclareEnvironment[kind=theorem]{theorem}
+\LeanRefDeclareEnvironment[kind=definition]{definition}
+\end{Code}
+
+\topic{Give each part its own reference}
+Suppose a theorem states that $d(0)=0$ and $d(m+n)=d(m)+d(n)$ for natural
+numbers $m,n$. If the Lean project proves the two identities separately,
+place both references in the theorem.
+
+\begin{Code}
+\leanref[part=1/2,binders={},head=Eq,
+         occurs={Paper.double:1}]{Paper.double_zero}
+\leanref[part=2/2,binders={Nat,Nat},head=Eq,
+         occurs={Paper.double:3}]{Paper.double_add}
+\end{Code}
+
+\textbf{part}\quad Use each index exactly once with the same total and a
+different declaration per part. Use \verb|1/1| for a single declaration.
+Numbering starts over in every environment instance.
+
+\textbf{binders}\quad List the heads of all parameter types and assumptions
+in order. Write \verb|binders={}| for an empty list. An extra hypothesis
+$m=0$ at the end of the second theorem would change its list to
+\verb|{Nat,Nat,Eq}|. Use \verb|implicit:|, \verb|strictImplicit:|, and
+\verb|inst:| for nonexplicit binders.
+
+\textbf{head}\quad Give the head of the conclusion or return type after
+removing the parameters. For example, \verb|Eq| denotes equality and
+\verb|Iff| denotes logical equivalence.
+
+\textbf{occurs}\quad Optionally specify exact counts in a theorem's conclusion.
+The second identity contains three uses of \verb|Paper.double|. A use in
+the proof contributes nothing. For multiple constants, use a comma-separated
+list inside braces.
+
+\topic{Choose the check}
+The default checker accepts bare references and enforces every supplied
+constraint. With \verb|--strict-refs| it requires the environment category,
+part number, binder list, and head. It also rejects empty coverage and
+additional axioms. Counts remain optional.
+
+The PDF shows only the declaration names. A changed equation can leave
+all annotations intact. Compare the statement itself with the Lean type.
+
 \bottomline
 \end{document}

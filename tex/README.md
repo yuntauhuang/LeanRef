@@ -1,6 +1,6 @@
 # leanref
 
-**Version 0.1.0 · 2026-12-18**
+**Version 0.2.0 · 2026-12-19**
 
 Link a LaTeX theorem, lemma, or definition to one or more Lean 4 declarations. The package prints the names, checks where they occur, and writes a `.leanref` file. It works with your existing document class and theorem definitions.
 
@@ -14,19 +14,23 @@ Place `leanref.sty` next to the main document or install it on the TeX search pa
 \documentclass{article}
 \usepackage{leanref}
 \newtheorem{lemma}{Lemma}
-\LeanRefDeclareEnvironment{lemma}
+\LeanRefDeclareEnvironment[kind=theorem]{lemma}
 
 \begin{document}
 \begin{lemma}
   For every natural number $n$, we have $n + 0 = n$.
-  \leanref{Nat.add_zero}
+  \leanref[part=1/1,binders={Nat},head=Eq]{Nat.add_zero}
 \end{lemma}
 \end{document}
 ```
 
 Every registered instance needs a reference. Use `\usepackage[hidden]{leanref}` to suppress printed names while retaining the checks. See `leanref.pdf` for nesting, multi-file papers, and diagnostics. Build the manual by running `pdflatex leanref.tex` twice.
 
-The separate [LeanRef checker](https://github.com/yuntauhuang/LeanRef) verifies the names in a compiled Lean project. The LaTeX package alone checks the placement and presence of references.
+## Check a reference
+
+The LaTeX package checks placement and coverage. The separate [LeanRef checker](https://github.com/yuntauhuang/LeanRef) builds the Lean project and checks the supplied annotations. In this example the lemma requires a theorem with one explicit natural number parameter and an equality as its conclusion. Annotations never appear in the PDF.
+
+The original `\LeanRefDeclareEnvironment{lemma}` and `\leanref{Nat.add_zero}` syntax still works. With `--strict-refs`, the checker requires `kind` on the environment and `part`, `binders`, and `head` on each reference. An optional `occurs` list checks how often named constants occur in a theorem's conclusion. Compare the mathematical content separately. These checks cannot establish equivalence between the paper and the Lean statements.
 
 ## Maintainer and license
 
