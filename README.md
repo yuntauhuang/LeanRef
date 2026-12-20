@@ -1,6 +1,6 @@
 # LeanRef
 
-**Check the Lean 4 references in a LaTeX paper.** LeanRef links each theorem, lemma, or definition to compiled Lean declarations. It can flag a missing subclaim, a theorem with an extra hypothesis, or a citation that points to a definition where you expected a theorem.
+**Check the Lean 4 references in a LaTeX paper.** LeanRef can catch a lemma missing from the author's registrations, a missing numbered part, or a citation that points to a definition where you expected a theorem.
 
 Keep your document class, formulas, and proofs. Add references to the statements you want to check. Readers see the Lean names in the PDF, and the command-line report connects each citation to its source location.
 
@@ -11,7 +11,7 @@ This checkout uses Lean 4.37.1 via elan. Use a recent TeX distribution with pdfL
 ```sh
 git clone https://github.com/yuntauhuang/LeanRef.git
 cd LeanRef
-lake exe leanref check examples/basic/strict.tex --project examples/basic --strict-refs
+lake exe leanref check examples/basic/strict.tex --project examples/basic --scope results --strict-refs
 ```
 
 The first run builds the checker, which supplies its own copy of the LaTeX package. The last two lines summarize the result.
@@ -21,7 +21,19 @@ PASS  strict-refs | environments 3 | references 4 | declarations 3 | project mod
 Complete annotations 4/4 | occurrence checks 3/4 | semantic equivalence not checked
 ```
 
-The example's lemma and theorem both cite `Paper.double_zero`. Four references lead to three distinct declarations.
+The example's lemma and theorem both cite `Paper.double_zero`. Four references lead to three distinct declarations. The [scope report](examples/basic/scope-report.json) counts two results. The separately registered definition is the third checked environment.
+
+## Catch an omitted lemma
+
+Suppose an appendix adds a lemma with no Lean reference. If the author also forgot to register `lemma`, checking only the registered environments misses it. A reviewer can choose the scope independently.
+
+```sh
+lake exe leanref check ../article/main.tex --project ../proofs --scope results --result-env claim
+```
+
+This checks every executed `theorem`, `lemma`, `proposition`, `corollary` and, here, `claim`. Each needs its own direct reference and every cited declaration in it must be a theorem. Labels are optional. Repeat `--result-env` for other names. Keep the registrations in the paper for ordinary typesetting.
+
+Use `--scope results` on its own for coverage and declaration kinds. Add `--strict-refs` when the paper has full structural annotations. Without a scope, both default and strict checks keep their original registration rules.
 
 ## Check a statement
 
@@ -59,13 +71,13 @@ lake exe leanref check ../article/main.tex --project ../proofs --strict-refs --j
 ```
 
 - **Default mode** accepts existing `\LeanRefDeclareEnvironment{theorem}` and `\leanref{Paper.double_add}` syntax. It checks every constraint you supply. Try it on the [original example](examples/basic/paper.tex) with `lake exe leanref check examples/basic/paper.tex --project examples/basic`.
-- **Strict mode** requires `kind` on each executed registration and `part`, `binders`, and `head` on each reference. Use `part=1/1` for a single declaration. `occurs` is optional for theorems. Empty coverage and extra axioms fail the check.
+- **Strict mode** requires a category for each checked instance and `part`, `binders`, and `head` on each reference. The result scope supplies `kind=theorem` for its names. Use `part=1/1` for a single declaration. `occurs` is optional for theorems. Empty coverage and extra axioms fail the check.
 - **Automation** can read the [JSON report](examples/basic/strict-report.json). Each diagnostic has a code and severity. A mismatch also includes its location and expected and actual values. Exit codes are 0 for success, 1 for check or runtime failures, and 2 for invalid arguments.
 - **Typesetting** uses [leanref.sty](tex/leanref.sty) beside the main TeX file or on the TeX search path. The PDF shows only the Lean names. Use `\usepackage[hidden]{leanref}` to hide them. Annotations stay active in either layout. For the checker, select `--engine xelatex` or `--engine lualatex` if needed.
 
 ## What a pass means
 
-LeanRef checks the registered environments executed in this TeX run, builds the Lake project, resolves the names, checks for unfinished proofs, and compares annotations against compiled declaration types. It also reports the axioms used by each cited declaration.
+LeanRef checks the environments selected by registration or scope in this TeX run, builds the Lake project, resolves the names, checks for unfinished proofs, and compares annotations against compiled declaration types. It also reports the axioms used by each cited declaration. A result scope must be nonempty and rejects `\includeonly`. Custom environments outside the selected names and claims written in prose can still go unseen.
 
 **A passing report does not establish that the prose or formulas match Lean.** A change to the printed equation can leave all annotations intact. Different Lean statements can also share the same structure. Check the mathematical correspondence separately. Only run LeanRef on trusted documents and projects, since the checker runs both TeX and project build code.
 

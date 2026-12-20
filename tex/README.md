@@ -1,6 +1,6 @@
 # leanref
 
-**Version 0.2.0 · 2026-12-19**
+**Version 0.3.0 · 2026-12-20**
 
 Link a LaTeX theorem, lemma, or definition to one or more Lean 4 declarations. The package prints the names, checks where they occur, and writes a `.leanref` file. It works with your existing document class and theorem definitions.
 
@@ -27,6 +27,8 @@ Place `leanref.sty` next to the main document or install it on the TeX search pa
 Every registered instance needs a reference. Use `\usepackage[hidden]{leanref}` to suppress printed names while retaining the checks. See `leanref.pdf` for nesting, multi-file papers, and diagnostics. Build the manual by running `pdflatex leanref.tex` twice.
 
 ## Check a reference
+
+Run `lake exe leanref check paper.tex --project ../proofs --scope results` from the checker checkout to catch an omitted registration. This requires direct theorem references in each executed `theorem`, `lemma`, `proposition` and `corollary`. Use `--result-env NAME` to extend the list. Keep registrations for ordinary LaTeX runs. The checker applies its extra rules only during its own run.
 
 The LaTeX package checks placement and coverage. The separate [LeanRef checker](https://github.com/yuntauhuang/LeanRef) builds the Lean project and checks the supplied annotations. In this example the lemma requires a theorem with one explicit natural number parameter and an equality as its conclusion. Annotations never appear in the PDF.
 

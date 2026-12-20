@@ -11,9 +11,10 @@ lake build
 lake test
 lake exe leanref check examples/basic/paper.tex --project examples/basic
 lake exe leanref check examples/basic/strict.tex --project examples/basic --strict-refs
+lake exe leanref check examples/basic/strict.tex --project examples/basic --scope results --strict-refs
 ```
 
-The test suite compiles temporary TeX documents and Lake projects. Add a regression test in [Tests.lean](Tests.lean) for any change to validation rules. Include a failing case as well as a passing one. Use `--json` to regenerate [report.json](examples/basic/report.json) and [strict-report.json](examples/basic/strict-report.json) after changing report fields. Both examples share the same Lean declarations and should have identical output when typeset with the same display option. CI checks the strict report with pdfLaTeX, XeLaTeX, and LuaLaTeX.
+The test suite compiles temporary TeX documents and Lake projects. Add a regression test in [Tests.lean](Tests.lean) for any change to validation rules. Include a failing case as well as a passing one. Use `--json` on the three commands above to regenerate [report.json](examples/basic/report.json), [strict-report.json](examples/basic/strict-report.json) and [scope-report.json](examples/basic/scope-report.json) after changing report fields. Both papers share the same Lean declarations and should have identical output when typeset with the same display option. CI checks both strict reports with pdfLaTeX, XeLaTeX, and LuaLaTeX.
 
 ## Check a Mathlib project
 
@@ -23,7 +24,7 @@ The optional [finite sets example](examples/mathlib/paper.tex) checks local decl
 cd examples/mathlib
 lake exe cache get Mathlib.Data.Finset.Card
 cd ../..
-lake exe leanref check examples/mathlib/paper.tex --project examples/mathlib --strict-refs --json
+lake exe leanref check examples/mathlib/paper.tex --project examples/mathlib --scope results --strict-refs --json
 ```
 
 Expect three environments, four references and four distinct declarations. The entry for `Finset.card_union_add_card_inter` should resolve to `Mathlib.Data.Finset.Card` and count four occurrences of `Finset.card`. In a temporary copy of the paper, changing that count to three should trigger `LR013`.

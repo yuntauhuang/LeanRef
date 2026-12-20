@@ -334,12 +334,136 @@ end Paper
   expect (ds.size == 5 && ds.all (fun d => d.getObjValD "code" == toJson "LR009"))
     "duplicate parts, conflicting totals, mixed groups, repeated names and huge denominators"
 
+private def testScopeTrace : IO Unit := do
+  let names := standardResults
+  let start := #["LeanRef/0.3"] ++ names.map (fun n => s!"S|{n}|theorem") ++
+    (watchNames names).map (fun n => s!"S|{n}|observe")
+  let finish := #["F|0|0", "END"]
+  let valid := start ++ finish
+  let bad := #[#["LeanRef/0.2", "END"], #["LeanRef/0.3", "END"],
+    valid.set! 1 "S|lemma|theorem", valid.set! 1 "S|theorem|observe",
+    start ++ #["DISABLED"] ++ finish, start ++ #["END"], start ++ #["F|1|0", "END"],
+    start ++ #["O|1|t.tex|claim"] ++ finish, start ++ #["F|0|0"],
+    start ++ #["B|1|1|t.tex|lemma", "F|1|0", "END"]]
+  expect ((parseDocument valid names).isOk && (parseDocument valid).isOk == false &&
+    bad.all (fun lines => !(parseDocument lines names).isOk))
+    "result scope rejects stale, disabled, incomplete, inconsistent or unrequested policy records"
+  expect (["a", "Lemma3*", "main-result"].all validResultName &&
+    ["", "1", "*", "x**", "a,b", "x y", "a|b", "document", "a/b", "x%", "x}", "\\foo",
+     "a#2", "☃"].all (fun n => !validResultName n))
+    "literal result names cannot insert TeX or extra names"
+
+private def testResultScope (dir : FilePath) : IO Unit := do
+  let args := #["check", "results.tex", "--scope", "results"]
+  let write := fun (preamble body : String) => IO.FS.writeFile (dir / "results.tex") <|
+    r"\documentclass{article}
+\usepackage{amsthm}
+\usepackage[hidden]{leanref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}
+\newtheorem*{claim}{Claim}
+\newtheorem*{satz*}{Satz}
+\newtheorem{definition}{Definition}
+" ++ preamble ++ "\n\\begin{document}\n" ++ body ++ "\n\\end{document}\n"
+  let zero := r"\leanref[part=1/1,binders={},head=Eq]{Paper.double_zero}"
+  let good := "\\begin{theorem}[Title]\\label{t:a}\\label{t:b}Test." ++ zero ++ "\\end{theorem}"
+  let scope := fun (j : Json) => j.getObjValD "scope"
+  let array := fun (j : Json) (name : String) => (j.getObjValD name).getArr?.toOption.getD #[]
+  for switches in [#["--result-env", "claim"], #["--scope", "other"],
+    #["--scope", "results", "--result-env", "foo,bar"], #["--scope", "results", "--scope", "results"]] do
+    let _ ← diagnostic (← runCLI dir (#["check", "results.tex"] ++ switches) 2) "Usage"
+  expect true "invalid scope and extension arguments are usage errors"
+  write r"\LeanRefDeclareEnvironment{theorem}
+\LeanRefDeclareEnvironment[kind=theorem]{theorem}"
+    (good ++ r"\begin{lemma}A" ++ zero ++ r"\end{lemma}
+\begin{claim}First.\end{claim}\begin{claim}Second.\end{claim}
+\begin{definition}Outside.\end{definition}
+\iffalse\begin{lemma}Skipped.\end{lemma}\fi")
+  let passed ← runCLI dir (args.push "--strict-refs") 0
+  let s := scope passed
+  let items := array s "instances"
+  let outside := array s "outside"
+  expect (s.getObjValD "complete" == toJson true && s.getObjValD "active" == toJson standardResults &&
+    (array s "registrations").size == 2 && items.size == 2 &&
+    items[0]!.getObjValD "source" == toJson "both" && items[1]!.getObjValD "source" == toJson "scope" &&
+    outside.size == 2 && outside[1]!.getObjValD "count" == toJson 2 &&
+    items.all (fun i => i.getObjValD "status" == toJson "theorems"))
+    "strict result scope supplies kinds, merges registrations and separates watched names"
+  let extra := args ++ #["--result-env", "satz*", "--result-env", "satz*", "--result-env", "theorem"]
+  write r"\newcommand{\repeated}{\begin{satz*}A\leanref{Paper.double_zero}\end{satz*}}"
+    r"\repeated\repeated\begin{proposition}\leanref{Paper.double_add}\end{proposition}
+\begin{corollary}\leanref{Paper.double_zero}\end{corollary}"
+  let more := scope (← runCLI dir extra 0)
+  expect ((array more "instances").size == 4 &&
+    more.getObjValD "active" == toJson (standardResults.push "satz*"))
+    "aliases extend the scope once and repeated macro expansions count separately"
+  IO.FS.writeFile (dir / "omitted.tex") r"\begin{lemma}No registration or label.\end{lemma}"
+  write r"\LeanRefDeclareEnvironment[kind=theorem]{theorem}"
+    (good ++ "\n" ++ r"\input{omitted}
+\begin{lemma}\begin{lemma}Inner.\leanref{Paper.double_zero}\end{lemma}\end{lemma}")
+  let omissions ← runCLI dir args 1
+  let missing := array omissions "diagnostics"
+  expect (missing.size == 2 && missing.all (fun d => d.getObjValD "code" == toJson "LR001") &&
+    missing[0]!.getObjValD "file" == toJson "omitted.tex" && missing[0]!.getObjValD "line" == toJson 1 &&
+    (array (scope omissions) "instances").size == 4 && (scope omissions).getObjValD "complete" == toJson true)
+    "collect omissions across files and nested instances even without registration or labels"
+  write r"\LeanRefDeclareEnvironment[kind=definition]{lemma}" good
+  let conflict ← runCLI dir args 1
+  let d ← diagnostic conflict "LR016"
+  expect (d.getObjValD "expected" == toJson "theorem" && d.getObjValD "actual" == toJson "definition" &&
+    (scope conflict).getObjValD "complete" == toJson false)
+    "even unused registrations cannot contradict the requested role"
+  write "" r"\begin{lemma}\leanref{Paper.double_zero}\leanref{Paper.double}\end{lemma}
+\begin{proposition}\leanref{No.such}\end{proposition}"
+  let wrong ← runCLI dir args 1
+  let _ ← diagnostic wrong "LR010" "Paper.double"
+  let _ ← diagnostic wrong "LR005" "No.such"
+  let statuses := (array (scope wrong) "instances").map (·.getObjValD "status")
+  expect (statuses == #[toJson "wrong_kind", toJson "unresolved"])
+    "a true theorem does not excuse a definition in the same result"
+  write r"\LeanRefDeclareEnvironment[kind=definition]{definition}"
+    r"\begin{definition}\leanref{Paper.double}\end{definition}"
+  let empty ← runCLI dir args 1
+  let _ ← diagnostic empty "LR018"
+  expect ((array (scope empty) "outside").isEmpty && (array empty "environments").size == 1)
+    "an independently registered definition cannot satisfy result coverage"
+  write r"\includeonly{other}" (good ++ "\n\\include{omitted}")
+  let partialDoc ← runCLI dir args 1
+  let _ ← diagnostic partialDoc "LR017"
+  expect ((scope partialDoc).getObjValD "complete" == toJson false)
+    "includeonly cannot earn a complete result report"
+  write r"\RemoveFromHook{env/lemma/begin}[leanref]" good
+  let _ ← diagnostic (← runCLI dir args 1) "LR017"
+  expect true "a removed required hook invalidates the run"
+  write "" (good ++ "\n\\input{omitted}")
+  let broken ← runCLI dir (args ++ #["--project", "absent"]) 1
+  let _ ← diagnostic broken "LR001"
+  let _ ← diagnostic broken "LR007"
+  expect ((array (scope broken) "instances")[0]!.getObjValD "status" == toJson "unchecked")
+    "a failed project preserves known coverage errors and never confirms target kinds"
+  let single := r"\begin{theorem}Two printed conclusions.
+\leanref[part=1/1,binders={},head=Eq]{Paper.double_zero}\end{theorem}"
+  write "" single
+  let remaining ← runCLI dir (args.push "--strict-refs") 0
+  expect (remaining.getObjValD "semanticEquivalence" == toJson "not_checked")
+    "result scope cannot infer omitted parts from the printed statement"
+  write r"\LeanRefDeclareEnvironment[kind=theorem]{theorem}" (good ++ "\n\\input{omitted}")
+  let old ← runCLI dir #["check", "results.tex", "--strict-refs"] 0
+  let _ ← diagnostic (← runCLI dir (args.push "--strict-refs") 1) "LR001"
+  expect (old.getObjValD "scope" == Json.null)
+    "only the independent scope brings an unregistered omitted lemma into the strict check"
+
+
 def main : IO Unit := do
   testOptions
+  testScopeTrace
   IO.FS.withTempDir fun tmp => do
     let dir := tmp / "trusted project"
     IO.FS.createDirAll dir
     testTeX dir
     testProject dir
     testStrict (tmp / "strict paper")
+    testResultScope (tmp / "strict paper")
   IO.println "All LeanRef tests passed."

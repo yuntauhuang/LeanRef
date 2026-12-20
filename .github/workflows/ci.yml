@@ -36,8 +36,10 @@ jobs:
           for engine in pdflatex xelatex lualatex; do
             lake exe leanref check examples/basic/strict.tex --project examples/basic --engine "$engine" --strict-refs --json > "$RUNNER_TEMP/strict-$engine.json"
             diff -u <(jq -S . examples/basic/strict-report.json) <(jq -S . "$RUNNER_TEMP/strict-$engine.json")
+            lake exe leanref check examples/basic/strict.tex --project examples/basic --engine "$engine" --scope results --strict-refs --json > "$RUNNER_TEMP/scope-$engine.json"
+            diff -u <(jq -S . examples/basic/scope-report.json) <(jq -S . "$RUNNER_TEMP/scope-$engine.json")
           done
       - name: Build the CTAN archive and check the manual's live example
         run: |
           python3 scripts/package.py
-          lake exe leanref check tex/leanref.tex --project examples/basic --strict-refs
+          lake exe leanref check tex/leanref.tex --project examples/basic --scope results --strict-refs
