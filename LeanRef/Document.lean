@@ -140,7 +140,7 @@ def readTrace (paper : FilePath) (engine : String) : IO (Array String) := do
                 "-file-line-error", s!"-output-directory={texPath tmp}", s!"./{filename}"]
     }
     unless output.exitCode == 0 do
-      let log := ((output.stdout ++ "\n" ++ output.stderr).replace "\r" "").trim.splitOn "\n"
+      let log := ((output.stdout ++ "\n" ++ output.stderr).replace "\r" "").trimAscii.copy.splitOn "\n"
       if let some msg := log.find? (fun s => (s.splitOn "Package leanref Error:").length > 1) then
         throw <| IO.userError (msg.replace "Package leanref Error: " "")
       let tail := String.intercalate "\n" (log.drop (log.length - 18))

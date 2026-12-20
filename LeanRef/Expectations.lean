@@ -28,7 +28,7 @@ def Expectations.complete (e : Expectations) : Bool :=
 /-- TeX has already tokenized the optional argument. A comma inside a group
     belongs to a list, never to the outer key/value sequence. -/
 private def fields (raw : String) : Except String (Array (String × String)) := do
-  if raw.trim.isEmpty then return #[]
+  if raw.trimAscii.isEmpty then return #[]
   let mut groups := #[]
   let mut current := ""
   let mut depth := 0
@@ -46,14 +46,14 @@ private def fields (raw : String) : Except String (Array (String × String)) := 
   let mut result := #[]
   let mut seen : Std.HashSet String := {}
   for group in groups.push current do
-    let [key, value] := group.splitOn "=" | throw s!"Expected key=value, got '{group.trim}'."
-    let key := key.trim
-    let value := value.trim
-    if key.isEmpty || value.isEmpty then throw s!"Empty key or value in '{group.trim}'."
+    let [key, value] := group.splitOn "=" | throw s!"Expected key=value, got '{group.trimAscii}'."
+    let key := key.trimAscii.copy
+    let value := value.trimAscii.copy
+    if key.isEmpty || value.isEmpty then throw s!"Empty key or value in '{group.trimAscii}'."
     if seen.contains key then throw s!"Repeated option '{key}'."
     seen := seen.insert key
     let v := if value.startsWith "{" && value.endsWith "}" then
-        ((value.drop 1).dropRight 1).trim
+        ((value.drop 1).dropEnd 1).trimAscii.copy
       else value
     if v.contains '{' || v.contains '}' then throw s!"Invalid group for '{key}'."
     if v.isEmpty && key != "binders" then throw s!"Empty value for '{key}'."
@@ -70,28 +70,31 @@ def parseRegistration (raw : String) : Except String (Option String) := do
   return kind
 
 private def positive (s : String) : Except String Nat := do
-  let some n := s.trim.toNat? | throw s!"Expected a positive integer, got '{s}'."
+  let some n := s.trimAscii.toNat? | throw s!"Expected a positive integer, got '{s}'."
   if n == 0 then throw "Expected a positive integer, got zero."
   return n
 
 private def constantName (s : String) : Except String Name := do
-  let n := s.trim.toName
-  if n.isAnonymous || s.trim.startsWith "@" || s.trim.toList.any (fun c =>
+  let value := s.trimAscii.copy
+  let n := value.toName
+  if n.isAnonymous || value.startsWith "@" || value.toList.any (fun c =>
       c.isWhitespace || [':', ',', '\\', '/', '[', ']'].contains c) then
     throw s!"Invalid constant name '{s}'."
   return n
 
 private def parseHead (s : String) : Except String String := do
-  if ["@sort", "@var", "@other"].contains s.trim then return s.trim
-  return (← constantName s).toString
+  let value := s.trimAscii.copy
+  if ["@sort", "@var", "@other"].contains value then return value
+  return (← constantName value).toString
 
 private def parseBinder (s : String) : Except String String := do
   match s.splitOn ":" with
   | [name] => parseHead name
   | [tag, name] =>
-    unless ["implicit", "strictImplicit", "inst"].contains tag.trim do
+    let tag := tag.trimAscii.copy
+    unless ["implicit", "strictImplicit", "inst"].contains tag do
       throw s!"Unknown binder mode '{tag}'."
-    return tag.trim ++ ":" ++ (← parseHead name)
+    return tag ++ ":" ++ (← parseHead name)
   | _ => throw s!"Invalid binder '{s}'."
 
 def parseExpectations (raw : String) : Except String Expectations := do

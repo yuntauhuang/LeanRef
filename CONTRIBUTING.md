@@ -4,7 +4,7 @@ For a bug report, include the smallest failing LaTeX document, the relevant Lean
 
 ## Local checks
 
-Use Lean 4.23.0 with Lake and a TeX distribution providing pdfLaTeX. Run the following commands in the repository root.
+Use Lean 4.37.1 with Lake and a TeX distribution providing pdfLaTeX. Run the following commands in the repository root.
 
 ```sh
 lake build
@@ -14,6 +14,19 @@ lake exe leanref check examples/basic/strict.tex --project examples/basic --stri
 ```
 
 The test suite compiles temporary TeX documents and Lake projects. Add a regression test in [Tests.lean](Tests.lean) for any change to validation rules. Include a failing case as well as a passing one. Use `--json` to regenerate [report.json](examples/basic/report.json) and [strict-report.json](examples/basic/strict-report.json) after changing report fields. Both examples share the same Lean declarations and should have identical output when typeset with the same display option. CI checks the strict report with pdfLaTeX, XeLaTeX, and LuaLaTeX.
+
+## Check a Mathlib project
+
+The optional [finite sets example](examples/mathlib/paper.tex) checks local declarations and an imported Mathlib theorem. It has its own Lake project so the main build and test suite do not download Mathlib. Run these commands from the repository root when changing the toolchain or declaration lookup.
+
+```sh
+cd examples/mathlib
+lake exe cache get Mathlib.Data.Finset.Card
+cd ../..
+lake exe leanref check examples/mathlib/paper.tex --project examples/mathlib --strict-refs --json
+```
+
+Expect three environments, four references and four distinct declarations. The entry for `Finset.card_union_add_card_inter` should resolve to `Mathlib.Data.Finset.Card` and count four occurrences of `Finset.card`. In a temporary copy of the paper, changing that count to three should trigger `LR013`.
 
 ## Where to make changes
 

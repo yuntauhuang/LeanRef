@@ -96,10 +96,10 @@ private def check (cfg : Config) : IO UInt32 := do
 private def texFailure (message : String) : Diagnostic := Id.run do
   for code in ["LR001", "LR002", "LR003", "LR004"] do
     if let [pos, reason] := message.splitOn (code ++ ":") then
-      let loc := (if pos.trim.endsWith ":" then pos.trim.dropRight 1 else pos.trim).splitOn ":"
+      let loc := (pos.trimAscii.dropSuffix ":").copy.splitOn ":"
       let line := loc.getLast?.bind String.toNat?
       let file := if line.isSome then some (String.intercalate ":" loc.dropLast) else none
-      return {code, message := reason.trim, file, line}
+      return {code, message := reason.trimAscii.copy, file, line}
   return {code := "TeX", message}
 
 def main (args : List String) : IO UInt32 := do

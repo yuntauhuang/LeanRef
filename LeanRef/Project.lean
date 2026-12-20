@@ -34,10 +34,11 @@ structure Inspection where
 private def loadProject : IO Lake.Workspace := do
   let pin : FilePath := "lean-toolchain"
   if ← pin.pathExists then
-    let requested := (← IO.FS.readFile pin).trim
-    let version := requested.replace "leanprover/lean4:v" "leanprover/lean4:"
-    if version.startsWith "leanprover/lean4:4." && version != Lean.toolchain then
-      throw <| IO.userError s!"Project requires {requested}, but LeanRef was built with {Lean.toolchain}."
+    let requested := (← IO.FS.readFile pin).trimAscii
+    if let some suffix := requested.dropPrefix? "leanprover/lean4:" then
+      let version := (suffix.dropPrefix "v").copy
+      if version.startsWith "4." && version != Lean.versionString then
+        throw <| IO.userError s!"Project requires {requested}, but LeanRef was built with {Lean.toolchain}."
   let lean ← Lake.LeanInstall.get (← findSysroot)
   unless lean.githash == Lean.githash do
     throw <| IO.userError s!"LeanRef requires Lean {Lean.versionString}. Check the project's lean-toolchain."
@@ -78,10 +79,12 @@ private def projectModules (pkg : Lake.Package) : IO (Array Lake.Module) := do
 
 private def buildProject (ws : Lake.Workspace) (mods : Array Lake.Module) : IO Unit := do
   -- Keep custom defaults and non-default Lean targets, including executable links.
-  let targets := ws.root.defaultTargets ++ ws.root.leanLibs.map (·.name) ++ ws.root.leanExes.map (·.name)
-  let specs ← IO.ofExcept <| (targets.toList.eraseDups.toArray.flatMapM fun name =>
-    Lake.resolveTargetInPackage ws ws.root name .anonymous).mapError toString
-  let specs := specs ++ mods.map fun m => Lake.mkBuildSpec m.leanArts
+  -- An empty Lake target list resolves the package defaults. Use typed build
+  -- info for additional targets so their names never pass through CLI parsing.
+  let defaults ← (Lake.parseTargetSpecs ws []).toIO (IO.userError ∘ toString)
+  let targets := ws.root.leanLibs.map (·.default) ++ ws.root.leanExes.map (·.exe) ++
+    mods.map (·.irArts)
+  let specs := defaults ++ targets.map fun info => ({info} : Lake.BuildSpec)
   ws.runBuild (Lake.buildSpecs specs) {out := .stderr, verbosity := .quiet, trustHash := false}
 
 private def position? (env : Environment) (name : Name) : Option Position := do
@@ -95,14 +98,15 @@ private def locate (ws : Lake.Workspace) (env : Environment) (name mod : Name)
     | some m => pure (some m.leanFile)
     | none => Lean.SearchPath.findModuleWithExt (ws.augmentedLeanSrcPath ++ [ws.lakeEnv.lean.srcDir]) "lean" mod
   let pos := position? env name
-  let (_, state) := ((CollectAxioms.collect name).run env).run {}
+  let axioms ← Core.CoreM.toIO' (Lean.collectAxioms name)
+    {fileName := mod.toString, fileMap := default} {env}
   return {
     module := mod.toString
     shape
     file := path.map fun p => (Lake.relPathFrom ws.root.dir p).toString
     line := pos.map (·.line)
     column := pos.map (·.column + 1)
-    axioms := (state.axioms.map toString).qsort (· < ·)
+    axioms := (axioms.map toString).qsort (· < ·)
   }
 
 private def inspectGroup (ws : Lake.Workspace) (mods : Array Lake.Module)
@@ -144,9 +148,9 @@ def inspectProject (project : FilePath) (names : Array Name)
     let mods ← projectModules ws.root
     buildProject ws mods
     searchPathRef.set ws.augmentedLeanPath
-    -- Executables have private module keys and commonly define independent
-    -- 'main' declarations. They need separate Lean environments.
-    let (libs, exes) := mods.partition (fun m => m.name == m.keyName)
+    -- Executables commonly define independent 'main' declarations.
+    let exeRoots := ws.root.leanExes.map (·.root.name)
+    let (exes, libs) := mods.partition (fun m => exeRoots.contains m.name)
     let mut report ← inspectGroup ws libs names requests {modules := mods.map (·.name.toString)}
     for exe in exes do
       report ← inspectGroup ws #[exe] names requests report

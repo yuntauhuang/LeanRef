@@ -6,7 +6,7 @@ Keep your document class, formulas, and proofs. Add references to the statements
 
 ## Try it
 
-Use Lean 4.23.0 via elan and a recent TeX distribution with pdfLaTeX, the AMS packages, and `geometry`. From a checkout of LeanRef, run the [strict example](examples/basic/strict.tex).
+This checkout uses Lean 4.37.1 via elan. Use a recent TeX distribution with pdfLaTeX, the AMS packages, and `geometry`. For a paper pinned to Lean 4.23.0, use [LeanRef v0.2.0](https://github.com/yuntauhuang/LeanRef/tree/v0.2.0). From a checkout of LeanRef, run the [strict example](examples/basic/strict.tex).
 
 ```sh
 git clone https://github.com/yuntauhuang/LeanRef.git
@@ -71,6 +71,7 @@ LeanRef checks the registered environments executed in this TeX run, builds the 
 
 - [LaTeX manual](tex/leanref.pdf) covers registration, placement, and examples.
 - [Checker reference](docs/checker.md) explains matching rules, diagnostics, and report fields.
+- [Mathlib example](CONTRIBUTING.md#check-a-mathlib-project) checks statements about finite sets, including a theorem imported from Mathlib.
 - [Contributing](CONTRIBUTING.md) describes the build, tests, and packaging.
 
 ## License

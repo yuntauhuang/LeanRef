@@ -28,7 +28,7 @@ Each registered instance must have a reference of its own. A nested environment 
 
 LeanRef uses Lake to build the root package's default targets, all its Lean libraries and executables, and buildable submodules beneath the library roots. This includes modules that the root file does not import. Lake handles configured dependencies and writes normal build artifacts. Unconfigured scripts and separate test or lint commands are outside this check.
 
-The checker reads compiled Lean data, which is specific to the toolchain. Version 0.2.0 targets Lean 4.23.0. It rejects conflicting official release pins. Use a compatible checkout of the paper project instead of changing the project's toolchain just to pass a check.
+This checkout targets Lean 4.37.1. Compiled Lean data is specific to the toolchain. The checker accepts official release pins with or without the `v` prefix and rejects conflicting releases. Keep the paper's toolchain fixed and use a matching checker. For Lean 4.23.0, use [LeanRef v0.2.0](https://github.com/yuntauhuang/LeanRef/tree/v0.2.0).
 
 ### 3. The names resolve and the proofs pass the axiom checks
 

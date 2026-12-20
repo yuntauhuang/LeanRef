@@ -83,10 +83,10 @@ lean_lib Proof
 lean_lib Extra
 lean_exe first where
   root := `First
-lean_exe second where
+lean_exe «second-app» where
   root := `Second
 "
-  IO.FS.writeFile (dir / "lean-toolchain") "leanprover/lean4:v4.23.0\n"
+  IO.FS.writeFile (dir / "lean-toolchain") s!"{Lean.toolchain}\n"
   IO.FS.writeFile (dir / "Proof.lean") r"namespace Proof
 def zero : Nat := 0
 theorem zero_eq : zero = 0 := rfl
@@ -120,16 +120,34 @@ end Proof
   expect (decls.getObjValD "Nat.add_comm" != Json.null &&
     containsText (report.getObjValD "warnings").compress "Proof.premise")
     "imported declarations and transitive axiom disclosure"
+  -- Elan accepts release pins both with and without the leading 'v'.
+  IO.FS.writeFile (dir / "lean-toolchain") s!"leanprover/lean4:{Lean.versionString}\n"
+  IO.FS.writeFile sub r"module
+namespace Proof
+private axiom localAssumption : True
+public theorem fromPrivate : True := localAssumption
+end Proof
+"
+  IO.FS.writeFile paper (article r"\begin{claim}A\leanref{Proof.fromPrivate}\end{claim}")
+  let modular ← runCLI dir args 0
+  let fromPrivate := (modular.getObjValD "declarations").getObjValD "Proof.fromPrivate"
+  expect (fromPrivate.getObjValD "module" == toJson "Proof.Detached" &&
+    containsText (fromPrivate.getObjValD "axioms").compress "localAssumption")
+    "unprefixed release pin and private axiom in an imported module"
   IO.FS.writeFile paper (article r"\begin{claim}A\leanref{Proof.ghost}\leanref{No.such}\end{claim}")
   let missing ← runCLI dir args 1
   let errors := (missing.getObjValD "errors").compress
   expect (containsText errors "LR005" && containsText errors "No.such" && containsText errors "Proof.ghost")
     "unknown names, including declarations mentioned only in comments"
   IO.FS.writeFile paper valid
-  IO.FS.writeFile sub "private theorem unfinished : False := by sorry\n"
+  IO.FS.writeFile sub "module\nprivate theorem unfinished : False := by sorry\n"
   let hidden ← runCLI dir args 1
   expect (containsText (hidden.getObjValD "errors").compress "LR006")
-    "reject private unfinished proofs outside the import graph"
+    "reject private unfinished proofs in detached modules"
+  IO.FS.writeFile sub "private theorem unfinished : False := by sorry\n"
+  let legacy ← runCLI dir args 1
+  expect (containsText (legacy.getObjValD "errors").compress "LR006")
+    "reject private unfinished proofs in legacy files"
   IO.FS.writeFile sub "theorem unfinished : False := by admit\n"
   let incomplete ← runCLI dir args 1
   expect (containsText (incomplete.getObjValD "errors").compress "LR006")
