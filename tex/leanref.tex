@@ -20,7 +20,7 @@
 \pagestyle{empty}
 \newcommand{\masthead}[1]{%
   {\sffamily\small\bfseries\color{Accent}LeanRef\quad/\quad #1\hfill
-    \mdseries Version 0.2.0\enspace\textperiodcentered\enspace 19 December 2026}\par
+    \mdseries Version 0.3.0\enspace\textperiodcentered\enspace 20 December 2026}\par
   \vspace{5pt}{\color{Rule}\hrule height .65pt}\vspace{12pt}}
 \newcommand{\heading}[1]{%
   {\sffamily\bfseries\fontsize{24}{28}\selectfont #1\par}\vspace{2pt}}
@@ -195,6 +195,57 @@ additional axioms. Counts remain optional.
 
 The PDF shows only the declaration names. A changed equation can leave
 all annotations intact. Compare the statement itself with the Lean type.
+
+\bottomline
+
+\newpage
+\masthead{Result coverage}
+\heading{Check for omitted results}
+
+Suppose an appendix adds a lemma without a Lean reference. If the author
+also forgot to register \texttt{lemma}, the usual check can still pass.
+The reviewer can choose a set of environments independently of the paper.
+
+\begin{Code}
+lake exe leanref check paper.tex --project ../proofs --scope results
+\end{Code}
+
+\topic{What this command requires}
+Every executed \texttt{theorem}, \texttt{lemma}, \texttt{proposition} and
+\texttt{corollary} needs at least one direct reference. Each target must
+be a Lean theorem. A label is optional. An inner lemma cannot supply an
+outer theorem's reference. The checker reports omissions at the opening
+lines, including those in files read with \verb|\input| or \verb|\include|.
+
+Use \verb|--result-env satz| to add a custom result name. Repeat the option
+for more names. Names are literal. An unnumbered \verb|\newtheorem*{lemma}|
+still defines \texttt{lemma}. A separate environment named \texttt{lemma*}
+needs its own option. Quote names containing a star in the shell.
+
+\topic{Keep the document portable}
+The checker adds these rules only for its own run. Keep the registrations
+in the preamble for ordinary typesetting. A matching registration counts
+once. A result registered as a definition causes \textbf{LR016}.
+Keep separate registrations for definitions or inductive types when
+you want those checked too.
+
+\topic{Read the report}
+The report separates result instances from other registrations. It also
+lists occurrences of a few common names outside the checks, such as an
+unregistered \texttt{definition}. See the
+\href{https://github.com/yuntauhuang/LeanRef/blob/main/docs/checker.md}{checker reference}
+for the list. Review any other custom names yourself.
+
+A partial run with \verb|\includeonly| or missing result hooks causes
+\textbf{LR017}. A complete run with no selected results causes
+\textbf{LR018}. Check the entry file and environment names before
+interpreting the counts.
+
+\topic{Add structural checks when ready}
+Combine \verb|--scope results| with \verb|--strict-refs| to require the
+annotations on page 3. The scope supplies the theorem category for
+selected names. The report describes one execution of the document.
+It cannot establish that every mathematical claim is present in Lean.
 
 \bottomline
 \end{document}

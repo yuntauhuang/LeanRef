@@ -1,0 +1,25 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb,amsthm,leanref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{definition}{Definition}
+\LeanRefDeclareEnvironment[kind=theorem]{theorem}
+\LeanRefDeclareEnvironment[kind=definition]{definition}
+\begin{document}
+\begin{definition}
+For finite subsets $S,T$ of $\mathbb N$, let $c(S,T)=|S\cup T|$.
+\leanref[part=1/1,binders={Finset,Finset},head=Nat]{Counts.covered}
+\end{definition}
+\begin{theorem}
+For finite subsets $S,T$ of $\mathbb N$,
+\[
+c(S,T)+|S\cap T|=|S|+|T|,\qquad c(S,T)\le |S|+|T|.
+\]
+\leanref[part=1/2,binders={Finset,Finset},head=Eq,occurs={Counts.covered:1,Finset.card:3}]{Counts.count_union}
+\leanref[part=2/2,binders={Finset,Finset},head=LE.le,occurs={Counts.covered:1}]{Counts.upper}
+\end{theorem}
+\begin{theorem}
+For finite subsets $S,T$ of any type with decidable equality,
+\[|S\cup T|+|S\cap T|=|S|+|T|.\]
+\leanref[part=1/1,binders={implicit:@sort,inst:DecidableEq,Finset,Finset},head=Eq,occurs={Finset.card:4}]{Finset.card_union_add_card_inter}
+\end{theorem}
+\end{document}

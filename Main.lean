@@ -2,13 +2,16 @@ import LeanRef
 
 open LeanRef Lean System
 
-private def usage := "LeanRef 0.2.0 — check a LaTeX paper against a Lean 4 project
+private def usage := "LeanRef 0.3.0 — check a LaTeX paper against a Lean 4 project
 
 Usage: leanref check PAPER.tex [--project DIR] [--engine ENGINE] [--strict-refs] [--json]
+                     [--scope results [--result-env NAME]...]
        leanref --version | --help
 
   --project DIR    Lake project directory (default: current directory)
   --engine ENGINE  pdflatex (default), xelatex or lualatex
+  --scope results  Require theorems for theorem, lemma, proposition and corollary
+  --result-env NAME  Also require this literal environment with --scope results (repeatable)
   --strict-refs    Require kind, part, binders and head. Reject extra axioms and empty coverage.
   --json           Write a machine-readable report to stdout
 
@@ -20,10 +23,26 @@ private structure Config where
   engine : String := "pdflatex"
   json : Bool := false
   strict : Bool := false
+  results : Bool := false
+  extra : Array String := #[]
+
+private def Config.names (cfg : Config) : Array String :=
+  if cfg.results then standardResults ++ cfg.extra else #[]
 
 private def parseArgs (args : List String) (cfg : Config := {}) : Except String Config :=
   match args with
-  | [] => if cfg.paper.isSome then .ok cfg else .error "Missing PAPER.tex."
+  | [] =>
+    if cfg.paper.isNone then .error "Missing PAPER.tex."
+    else if !cfg.results && !cfg.extra.isEmpty then .error "--result-env requires --scope results."
+    else .ok cfg
+  | "--scope" :: "results" :: rest =>
+    if cfg.results then .error "Use --scope only once."
+    else parseArgs rest {cfg with results := true}
+  | "--scope" :: _ => .error "Expected --scope results."
+  | "--result-env" :: name :: rest =>
+    if !validResultName name then .error s!"Invalid result environment name '{name}'."
+    else if standardResults.contains name || cfg.extra.contains name then parseArgs rest cfg
+    else parseArgs rest {cfg with extra := cfg.extra.push name}
   | "--project" :: dir :: rest => parseArgs rest {cfg with project := dir}
   | "--engine" :: engine :: rest =>
     if ["pdflatex", "xelatex", "lualatex"].contains engine then
@@ -50,28 +69,48 @@ private def fields (strict : Bool) (diagnostics : Array Diagnostic) : List (Stri
    ("semanticEquivalence", toJson "not_checked"), ("diagnostics", toJson diagnostics),
    ("warnings", toJson warnings), ("errors", toJson errors)]
 
-private def reportFailure (json strict : Bool) (d : Diagnostic) (status : UInt32 := 1) : IO UInt32 := do
-  if json then IO.println (Json.mkObj (fields strict #[d])).compress
-  else IO.eprintln (toString d)
+private def scopeFields (scope : Option ScopeReport) : List (String × Json) :=
+  scope.toList.map fun s => ("scope", toJson s)
+
+private def reportFailure (json strict : Bool) (d : Diagnostic) (status : UInt32 := 1)
+    (requested : Array String := #[]) : IO UInt32 := do
+  let scope : Option ScopeReport := if requested.isEmpty then none else some {requested}
+  if json then IO.println (Json.mkObj (fields strict #[d] ++ scopeFields scope)).compress
+  else
+    IO.eprintln (toString d)
+    if let some s := scope then s.print
   return status
 
 private def check (cfg : Config) : IO UInt32 := do
   let paper := cfg.paper.getD ""
-  let trace ← readTrace paper cfg.engine
-  let items ← match parseTrace trace with
-    | .error d => return ← reportFailure cfg.json cfg.strict d
+  let trace ← readTrace paper cfg.engine cfg.names
+  let doc ← match parseDocument trace cfg.names with
+    | .error d => return ← reportFailure cfg.json cfg.strict d 1 cfg.names
     | .ok xs => pure xs
+  let items := doc.items
+  let coverage := coverageIssues doc
   let refs := items.flatMap (·.references)
   let inspection ← try
     inspectProject cfg.project (refs.map (·.name.toName)) (occurrenceRequests refs)
   catch e =>
-    return ← reportFailure cfg.json cfg.strict {
+    let failure : Diagnostic := {
       code := "LR007"
       message := s!"Cannot verify project '{cfg.project}': {e}"}
-  let report := checkReferences items inspection cfg.strict
-  let ok := !report.diagnostics.any (·.severity == "error")
+    unless cfg.results do return ← reportFailure cfg.json cfg.strict failure
+    let scope := scopeReport doc none
+    if cfg.json then
+      IO.println <| Json.compress <| Json.mkObj <| fields cfg.strict (coverage.push failure) ++
+        [("scope", toJson scope), ("environments", toJson items)]
+    else
+      for d in coverage.push failure do IO.eprintln (toString d)
+      scope.print
+    return 1
+  let report := checkReferences items inspection cfg.strict cfg.results
+  let diagnostics := coverage ++ report.diagnostics
+  let scope := if cfg.results then some (scopeReport doc (some inspection)) else none
+  let ok := !diagnostics.any (·.severity == "error")
   if cfg.json then
-    IO.println <| Json.compress <| Json.mkObj <| fields cfg.strict report.diagnostics ++ [
+    IO.println <| Json.compress <| Json.mkObj <| fields cfg.strict diagnostics ++ scopeFields scope ++ [
       ("paper", toJson paper.toString), ("project", toJson cfg.project.toString),
       ("modules", toJson inspection.modules), ("environments", toJson report.environments),
       ("declarations", toJson inspection.declarations)]
@@ -85,7 +124,8 @@ private def check (cfg : Config) : IO UInt32 := do
         if r.checked.contains "occurs" then counted := counted + 1
         if let some target := inspection.declarations.find? r.name.toName then
           IO.println s!"  {r.file}:{r.line}  {r.name} -> {targetLocation target}"
-    for d in report.diagnostics do IO.eprintln s!"{d.severity}: {d}"
+    if let some s := scope then s.print
+    for d in diagnostics do IO.eprintln s!"{d.severity}: {d}"
     let status := if ok then "PASS" else "FAIL"
     IO.println s!"{status}  {mode cfg.strict} | environments {items.size} | references {refs.size} | \
       declarations {inspection.declarations.size} | project modules {inspection.modules.size}"
@@ -96,15 +136,15 @@ private def check (cfg : Config) : IO UInt32 := do
 private def texFailure (message : String) : Diagnostic := Id.run do
   for code in ["LR001", "LR002", "LR003", "LR004"] do
     if let [pos, reason] := message.splitOn (code ++ ":") then
-      let loc := (if pos.trim.endsWith ":" then pos.trim.dropRight 1 else pos.trim).splitOn ":"
+      let loc := (pos.trimAscii.dropSuffix ":").copy.splitOn ":"
       let line := loc.getLast?.bind String.toNat?
       let file := if line.isSome then some (String.intercalate ":" loc.dropLast) else none
-      return {code, message := reason.trim, file, line}
+      return {code, message := reason.trimAscii.copy, file, line}
   return {code := "TeX", message}
 
 def main (args : List String) : IO UInt32 := do
   match args with
-  | ["--version"] => IO.println "LeanRef 0.2.0"; return 0
+  | ["--version"] => IO.println "LeanRef 0.3.0"; return 0
   | ["--help"] | ["-h"] | ["check", "--help"] => IO.println usage; return 0
   | "check" :: rest =>
     match parseArgs rest with
@@ -112,7 +152,7 @@ def main (args : List String) : IO UInt32 := do
       reportFailure (rest.contains "--json") (rest.contains "--strict-refs")
         {code := "Usage", message := e ++ "\n\n" ++ usage} 2
     | .ok cfg =>
-      try check cfg catch e => reportFailure cfg.json cfg.strict (texFailure e.toString)
+      try check cfg catch e => reportFailure cfg.json cfg.strict (texFailure e.toString) 1 cfg.names
   | _ =>
     reportFailure (args.contains "--json") (args.contains "--strict-refs")
       {code := "Usage", message := usage} 2

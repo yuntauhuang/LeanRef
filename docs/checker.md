@@ -2,6 +2,7 @@
 
 ```text
 lake exe leanref check PAPER.tex [--project DIR] [--engine ENGINE] [--strict-refs] [--json]
+                       [--scope results [--result-env NAME]...]
 ```
 
 Run the command from the LeanRef checkout. You can also run `lake -d /path/to/LeanRef exe leanref check paper.tex` from your project. Paths are relative to the directory where you start the command. Use `lake exe leanref --help` for a quick summary.
@@ -11,8 +12,31 @@ Run the command from the LeanRef checkout. You can also run `lake -d /path/to/Le
 | `PAPER.tex` | The main LaTeX file, including its `.tex` extension |
 | `--project DIR` | The Lake project root containing `lakefile.toml` or `lakefile.lean`. Defaults to the current directory |
 | `--engine ENGINE` | `pdflatex` (default), `xelatex`, or `lualatex` |
+| `--scope results` | Check four standard result names independently of document registrations |
+| `--result-env NAME` | Extend the result scope with a literal name. Repeat for multiple names |
 | `--strict-refs` | Require full structural annotations, nonempty coverage, and only the allowed axioms |
 | `--json` | Send a single JSON report to standard output. Lake can still write diagnostics to standard error |
+
+## Choose the scope independently
+
+An appendix may contain a lemma with neither a registration nor a reference. Even a strict check of the author's registrations can miss it. Run the following command to include the four standard result names and a custom environment named `satz`.
+
+```sh
+lake exe leanref check main.tex --project proofs --scope results --result-env satz
+```
+
+| Command options | Instances checked | Required annotations |
+| --- | --- | --- |
+| None | Author registrations | A direct reference in each instance |
+| `--strict-refs` | Author registrations | A category for each executed instance and complete references |
+| `--scope results` | Author registrations plus selected result names | Direct references in each instance. Every target in a selected result must be a theorem |
+| Both | Same combined set | The scope supplies the theorem category for results. All other instances need categories. All references must be complete |
+
+Complete references specify `part`, `binders` and `head`. All modes check supplied constraints. The scope always includes `theorem`, `lemma`, `proposition` and `corollary`. Each additional name must start with an ASCII letter, followed by ASCII letters, digits or hyphens and optionally one trailing `*`. The name `document` is reserved. Use `--result-env 'lemma*'` for a literal starred name. An unnumbered `\newtheorem*{lemma}{Lemma}` still uses `lemma`. Selection is case sensitive. Duplicates do not create extra instances.
+
+Keep registrations in the manuscript for ordinary typesetting. The checker installs the additional rules only in its temporary copy of the package. A selected name needs no author registration for that run. A registration with no category or the same category merges with the rule. A conflicting category fails even if the name never occurs. Every direct reference in a result must target a theorem, including the second reference in a group. Register definitions and inductive types separately. They cannot supply the required nonempty set of results.
+
+The checker also watches `definition`, `claim`, `satz`, `thm`, `lem`, `prop`, `cor`, `theorem*`, `lemma*`, `proposition*` and `corollary*`. It reports counts and first locations for observed names outside both the scope and author registrations. An observation alone imposes no obligation. Add an appropriate registration or result name to check it. Other names are invisible unless explicitly selected or registered.
 
 ## What a passing check establishes
 
@@ -22,13 +46,15 @@ LeanRef runs TeX once from the main file's directory, with a temporary output di
 
 The trace follows TeX execution. A claim in an included chapter counts. A commented line, a verbatim example, or a branch skipped by TeX does not. Remove `\includeonly` restrictions when checking the full manuscript. For commands inside macros, the reported line is the input line at execution time.
 
-Each registered instance must have a reference of its own. A nested environment owns its references independently. A reference inside an unregistered environment is an error, even if an outer environment is registered. If the document produces no registered instances, the checker warns by default and fails in strict mode. Check environment spellings and the document entry point.
+Each selected or registered instance must have a reference of its own. A nested environment owns its references independently. A reference inside an unchecked environment is an error, even if an outer environment is registered. Without a scope, zero registered instances cause a warning by default and an error in strict mode. A requested result scope must always contain at least one executed result.
+
+The result scope checks the ordered name and role records, checks for empty required hooks at the boundaries of the run, and reconciles final event counts with a balanced `LeanRef/0.3` trace. It rejects `\includeonly`, even if the list names every chapter. Old `LeanRef/0.2` traces cannot establish result coverage. A complete trace describes observed execution. Conditional text, repeated measurements, discarded boxes and direct use of low-level macros can differ from the final PDF. A document can modify its own hooks or output. This is a check for mistakes in trusted inputs.
 
 ### 2. The project's Lean targets build
 
 LeanRef uses Lake to build the root package's default targets, all its Lean libraries and executables, and buildable submodules beneath the library roots. This includes modules that the root file does not import. Lake handles configured dependencies and writes normal build artifacts. Unconfigured scripts and separate test or lint commands are outside this check.
 
-The checker reads compiled Lean data, which is specific to the toolchain. Version 0.2.0 targets Lean 4.23.0. It rejects conflicting official release pins. Use a compatible checkout of the paper project instead of changing the project's toolchain just to pass a check.
+This checkout targets Lean 4.37.1. Compiled Lean data is specific to the toolchain. The checker accepts official release pins with or without the `v` prefix and rejects conflicting releases. Keep the paper's toolchain fixed and use a matching checker. For Lean 4.23.0, use [LeanRef v0.2.0](https://github.com/yuntauhuang/LeanRef/tree/v0.2.0).
 
 ### 3. The names resolve and the proofs pass the axiom checks
 
@@ -48,7 +74,7 @@ Start with the [original paper](../examples/basic/paper.tex). Running with `--js
 \LeanRefDeclareEnvironment[kind=inductive]{structuredef}
 ```
 
-Choose the category from the role of the environment. LeanRef does not infer it from a name such as `lemma`. Repeating a registration with the same options is harmless. Conflicting registrations fail, even if that environment never occurs.
+Choose the category from the role of the environment. Outside a requested result scope, LeanRef does not infer it from a name such as `lemma`. Repeating a registration with the same options is harmless. Conflicting registrations fail, even if that environment never occurs.
 
 | Category | Lean declaration |
 | --- | --- |
@@ -71,7 +97,7 @@ Other declaration kinds can still resolve through legacy references. They cannot
 
 In default mode all keys are optional, but every supplied constraint is checked. If any reference in an instance has a part number, all references in that instance must form one complete group. Different instances may share declarations. A single Lean theorem proving a conjunction can have `part=1/1,head=And`. The number of parts comes from the annotations.
 
-Strict mode requires `kind` for every executed registered environment and `part`, `binders`, and `head` for every reference. `occurs` is optional in both modes. Unknown keys, repeated keys, malformed groups, and empty values fail. An explicit empty binder list is valid.
+Strict mode requires `kind` for every executed instance outside the result scope and `part`, `binders`, and `head` for every reference. `occurs` is optional in both modes. Unknown keys, repeated keys, malformed groups, and empty values fail. An explicit empty binder list is valid.
 
 #### Reading a Lean type
 
@@ -113,6 +139,9 @@ This is a build tool. Only check documents, build configurations, and dependenci
 | `LR013` | Wrong constant count | Compare the cited conclusion with the intended one, including implicit arguments |
 | `LR014` | Missing strict annotations or empty coverage | Check registration and required fields, then check which file TeX actually executed |
 | `LR015` | Additional axiom in the dependency chain | Inspect the declaration's axioms and the proofs that introduce them |
+| `LR016` | Registration contradicts the requested theorem role | Check the registered name and declared kind |
+| `LR017` | Incomplete result run or unconfirmed scope | Remove `\includeonly`, use the matching package and check for disabled hooks |
+| `LR018` | No result instances | Check the entry file and extend the scope for custom result names |
 
 For a TeX error, start with the engine's diagnostic. To reproduce a Lean build failure, run `lake build` in the paper's project. If the failed module is outside the default build, use `lake build +Module.Name`.
 
@@ -144,3 +173,19 @@ Compare the [default report](../examples/basic/report.json) and [strict report](
 In a complete report, follow each `environments[].references[].name` into `declarations`. The declaration records its location, axioms, kind, binder list, head, and counts for the union of constants requested across all its references. Each reference retains its own `expected` fields and `checked` list. A null expectation is omitted by the author, while an empty binder array asserts zero binders. The `event` number tracks execution order within one trace. A failed kind check skips subsequent type comparisons for that reference. Other independent errors can still appear in the same report.
 
 TeX files are relative to the main document's directory. Lean files in the root package are relative to the project. Dependency paths may be absolute. Lines and columns start at one. Generated declarations and binary dependencies can have `null` locations. The `modules` array lists the root package modules checked. Review `warnings` even on success.
+
+### Read a result inventory
+
+The [scoped example](../examples/basic/scope-report.json) adds a `scope` object. The original `mode` still records the annotation policy. Without `--scope results` the new object is absent.
+
+| Field under `scope` | Interpretation |
+| --- | --- |
+| `requested`, `active` | Names chosen by the reviewer and confirmed by the trace. An early failure can leave `active` null |
+| `complete` | The result inventory reached the end of a validated trace without an identified partial run. This flag can be true even when references are missing or the Lean build failed |
+| `registrations` | Original author registrations including their locations and any declared category |
+| `watched`, `outside` | Additional names observed, then counts and first locations for occurrences outside both sets of checks |
+| `instances` | One entry per result. Join `id` to `environments[].id` for the opening line and individual references. The source is `scope` or `both` for results also registered by the author |
+
+The status of each result concerns direct references and theorem kinds only. `missing` means no direct reference. `unchecked` means the project could not be inspected. `unresolved` means at least one name was missing. `wrong_kind` means every name resolved but at least one was not a theorem. `theorems` means every target resolved to a theorem. `references` and `theoremReferences` count citations, including reuse across instances. The second count is null when the build failed.
+
+Check `ok` and the diagnostics before accepting a report. An annotation mismatch or an extra axiom can fail strict mode even when every result has status `theorems`. The counts give no percentage of mathematical claims proved.

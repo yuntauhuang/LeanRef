@@ -3,7 +3,7 @@
 % SPDX-License-Identifier: MIT
 % This file is the package source. No extraction step is needed.
 \NeedsTeXFormat{LaTeX2e}[2021-11-15]
-\ProvidesExplPackage{leanref}{2026-12-19}{0.2.0}{Link LaTeX environments to Lean declarations}
+\ProvidesExplPackage{leanref}{2026-12-20}{0.3.0}{Link LaTeX environments to Lean declarations}
 
 \bool_new:N \g__leanref_hidden_bool
 \DeclareOption{hidden}{\bool_gset_true:N \g__leanref_hidden_bool}
@@ -16,6 +16,7 @@
 \tl_new:N \l__leanref_field_tl
 \tl_new:N \l__leanref_options_tl
 \int_new:N \g__leanref_serial_int
+\int_new:N \g__leanref_observed_int
 \prop_new:N \g__leanref_pending_prop
 \tl_new:N \l__leanref_env_tl
 \tl_new:N \l__leanref_id_tl
@@ -25,12 +26,25 @@
 \AddToHook{begindocument/before}
   {
     \iow_open:Nn \g__leanref_stream { \jobname.leanref }
-    \iow_now:Nn \g__leanref_stream { LeanRef/0.2 }
+    \iow_now:Nn \g__leanref_stream { LeanRef/0.3 }
     \seq_map_inline:Nn \g__leanref_declarations_seq
       { \iow_now:Nn \g__leanref_stream {#1} }
+    \cs_if_exist:NT \LeanRefCheckResults
+      {
+        \__leanref_check_hooks:
+        \if@partsw
+          \iow_now:Nn \g__leanref_stream { PARTIAL }
+        \fi
+      }
   }
 \AddToHook{enddocument/afterlastpage}
   {
+    \cs_if_exist:NT \LeanRefCheckResults
+      {
+        \__leanref_check_hooks:
+        \iow_now:Nx \g__leanref_stream
+          { F|\int_use:N \g__leanref_serial_int |\int_use:N \g__leanref_observed_int }
+      }
     \iow_now:Nn \g__leanref_stream { END }
     \iow_close:N \g__leanref_stream
   }
@@ -78,11 +92,60 @@
   {
     \prop_get:NVNT \g__leanref_pending_prop \l__leanref_id_tl \l_tmpa_tl
       {
-        \PackageError{leanref}
-          {LR001:~'#1'~opened~at~\l_tmpa_tl\space has~no~Lean~reference}
-          {Add~at~least~one~\string\leanref{Qualified.name}~inside~this~environment.}
+        % A scoped checker collects all omissions from the balanced trace.
+        % Ordinary typesetting must still diagnose each missing reference.
+        \cs_if_exist:NF \LeanRefCheckResults
+          {
+            \PackageError{leanref}
+              {LR001:~'#1'~opened~at~\l_tmpa_tl\space has~no~Lean~reference}
+              {Add~at~least~one~\string\leanref{Qualified.name}~inside~this~environment.}
+          }
+        \prop_gremove:NV \g__leanref_pending_prop \l__leanref_id_tl
       }
     \iow_now:Nx \g__leanref_stream { E|\l__leanref_id_tl }
+  }
+
+\cs_new_protected:Npn \__leanref_install:n #1
+  {
+    \prop_if_in:NnF \g__leanref_registered_prop {#1}
+      {
+        \prop_gput:Nnn \g__leanref_registered_prop {#1} {}
+        \AddToHook{env/#1/begin}{\__leanref_begin:n {#1}}
+        \AddToHook{env/#1/end}{\__leanref_end:n {#1}}
+      }
+  }
+
+% The checker prepends two lists of validated literal names to its private
+% package copy. Record the installed roles separately from author declarations.
+\cs_new_protected:Npn \__leanref_observe:n #1
+  {
+    \int_gincr:N \g__leanref_observed_int
+    \__leanref_fields:nn {#1} {}
+    \iow_now:Nx \g__leanref_stream
+      { O|\int_use:N \tex_inputlineno:D |\l__leanref_file_tl|\l__leanref_field_tl }
+  }
+\cs_new_protected:Npn \__leanref_check_hooks:
+  {
+    \clist_map_inline:Nn \LeanRefCheckResults
+      {
+        \IfHookEmptyTF{env/##1/begin}{\iow_now:Nn \g__leanref_stream { DISABLED }}{}
+        \IfHookEmptyTF{env/##1/end}{\iow_now:Nn \g__leanref_stream { DISABLED }}{}
+      }
+    \clist_map_inline:Nn \LeanRefCheckWatch
+      { \IfHookEmptyTF{env/##1/begin}{\iow_now:Nn \g__leanref_stream { DISABLED }}{} }
+  }
+\cs_if_exist:NT \LeanRefCheckResults
+  {
+    \clist_map_inline:Nn \LeanRefCheckResults
+      {
+        \__leanref_install:n {#1}
+        \seq_gput_right:Nn \g__leanref_declarations_seq { S|#1|theorem }
+      }
+    \clist_map_inline:Nn \LeanRefCheckWatch
+      {
+        \AddToHook{env/#1/begin}{\__leanref_observe:n {#1}}
+        \seq_gput_right:Nn \g__leanref_declarations_seq { S|#1|observe }
+      }
   }
 
 \cs_new_protected:Npn \__leanref_declare:nn #1#2
@@ -94,12 +157,7 @@
         \__leanref_fields:nn {#1} {#2}
         \seq_gput_right:Nx \g__leanref_declarations_seq
           { D|\int_use:N \tex_inputlineno:D |\l__leanref_file_tl|\l__leanref_field_tl|\l__leanref_options_tl }
-        \prop_if_in:NnF \g__leanref_registered_prop {#1}
-          {
-            \prop_gput:Nnn \g__leanref_registered_prop {#1} {}
-            \AddToHook{env/#1/begin}{\__leanref_begin:n {#1}}
-            \AddToHook{env/#1/end}{\__leanref_end:n {#1}}
-          }
+        \__leanref_install:n {#1}
       }
   }
 \NewDocumentCommand \LeanRefDeclareEnvironment { O{} m }

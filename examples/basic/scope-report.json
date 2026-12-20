@@ -1,0 +1,245 @@
+{
+  "declarations": {
+    "Paper.double": {
+      "axioms": [],
+      "binders": [
+        "Nat"
+      ],
+      "column": 5,
+      "file": "Paper.lean",
+      "head": "Nat",
+      "kind": "definition",
+      "line": 3,
+      "module": "Paper",
+      "occurs": {}
+    },
+    "Paper.double_add": {
+      "axioms": [],
+      "binders": [
+        "Nat",
+        "Nat"
+      ],
+      "column": 9,
+      "file": "Paper.lean",
+      "head": "Eq",
+      "kind": "theorem",
+      "line": 7,
+      "module": "Paper",
+      "occurs": {
+        "Paper.double": 3
+      }
+    },
+    "Paper.double_zero": {
+      "axioms": [],
+      "binders": [],
+      "column": 9,
+      "file": "Paper.lean",
+      "head": "Eq",
+      "kind": "theorem",
+      "line": 5,
+      "module": "Paper",
+      "occurs": {
+        "Paper.double": 1
+      }
+    }
+  },
+  "diagnostics": [],
+  "environments": [
+    {
+      "environment": "definition",
+      "event": 20,
+      "file": "strict.tex",
+      "id": 1,
+      "kind": "definition",
+      "line": 18,
+      "references": [
+        {
+          "checked": [
+            "axioms",
+            "part",
+            "kind",
+            "binders",
+            "head"
+          ],
+          "event": 21,
+          "expected": {
+            "binders": [
+              "Nat"
+            ],
+            "head": "Nat",
+            "occurs": null,
+            "part": "1/1"
+          },
+          "file": "strict.tex",
+          "line": 20,
+          "name": "Paper.double"
+        }
+      ]
+    },
+    {
+      "environment": "lemma",
+      "event": 23,
+      "file": "strict.tex",
+      "id": 2,
+      "kind": "theorem",
+      "line": 23,
+      "references": [
+        {
+          "checked": [
+            "axioms",
+            "part",
+            "kind",
+            "binders",
+            "head",
+            "occurs"
+          ],
+          "event": 24,
+          "expected": {
+            "binders": [],
+            "head": "Eq",
+            "occurs": {
+              "Paper.double": 1
+            },
+            "part": "1/1"
+          },
+          "file": "strict.tex",
+          "line": 25,
+          "name": "Paper.double_zero"
+        }
+      ]
+    },
+    {
+      "environment": "theorem",
+      "event": 26,
+      "file": "strict-addition.tex",
+      "id": 3,
+      "kind": "theorem",
+      "line": 1,
+      "references": [
+        {
+          "checked": [
+            "axioms",
+            "part",
+            "kind",
+            "binders",
+            "head",
+            "occurs"
+          ],
+          "event": 27,
+          "expected": {
+            "binders": [],
+            "head": "Eq",
+            "occurs": {
+              "Paper.double": 1
+            },
+            "part": "1/2"
+          },
+          "file": "strict-addition.tex",
+          "line": 6,
+          "name": "Paper.double_zero"
+        },
+        {
+          "checked": [
+            "axioms",
+            "part",
+            "kind",
+            "binders",
+            "head",
+            "occurs"
+          ],
+          "event": 28,
+          "expected": {
+            "binders": [
+              "Nat",
+              "Nat"
+            ],
+            "head": "Eq",
+            "occurs": {
+              "Paper.double": 3
+            },
+            "part": "2/2"
+          },
+          "file": "strict-addition.tex",
+          "line": 7,
+          "name": "Paper.double_add"
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "mode": "strict-refs",
+  "modules": [
+    "Paper"
+  ],
+  "ok": true,
+  "paper": "examples/basic/strict.tex",
+  "project": "examples/basic",
+  "scope": {
+    "active": [
+      "theorem",
+      "lemma",
+      "proposition",
+      "corollary"
+    ],
+    "complete": true,
+    "instances": [
+      {
+        "id": 2,
+        "references": 1,
+        "source": "both",
+        "status": "theorems",
+        "theoremReferences": 1
+      },
+      {
+        "id": 3,
+        "references": 2,
+        "source": "both",
+        "status": "theorems",
+        "theoremReferences": 2
+      }
+    ],
+    "name": "results",
+    "outside": [],
+    "registrations": [
+      {
+        "environment": "definition",
+        "file": "strict.tex",
+        "kind": "definition",
+        "line": 12
+      },
+      {
+        "environment": "theorem",
+        "file": "strict.tex",
+        "kind": "theorem",
+        "line": 13
+      },
+      {
+        "environment": "lemma",
+        "file": "strict.tex",
+        "kind": "theorem",
+        "line": 14
+      }
+    ],
+    "requested": [
+      "theorem",
+      "lemma",
+      "proposition",
+      "corollary"
+    ],
+    "watched": [
+      "definition",
+      "claim",
+      "satz",
+      "thm",
+      "lem",
+      "prop",
+      "cor",
+      "theorem*",
+      "lemma*",
+      "proposition*",
+      "corollary*"
+    ]
+  },
+  "semanticEquivalence": "not_checked",
+  "warnings": []
+}

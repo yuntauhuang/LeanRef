@@ -18,6 +18,23 @@ def occurrenceRequests (refs : Array Reference) : NameMap NameSet := Id.run do
 private def atInstance (i : Instance) (code message : String) : Diagnostic :=
   {code, message, file := some i.file, line := some i.line, environment := some i.environment}
 
+/-- Keep confirmed coverage failures even if the build later fails. -/
+def coverageIssues (doc : Document) : Array Diagnostic := Id.run do
+  if doc.results.isEmpty then return #[]
+  let mut ds := #[]
+  if doc.partialRun then
+    ds := ds.push ({
+      code := "LR017", field := some "scope",
+      message := "Partial TeX run. Remove \\includeonly before checking result coverage."} : Diagnostic)
+  else if !doc.items.any (fun i => doc.results.contains i.environment) then
+    ds := ds.push {
+      code := "LR018", field := some "scope",
+      message := "No result instances were executed. Check the main file and result names."}
+  for i in doc.items do
+    if i.references.isEmpty then
+      ds := ds.push (atInstance i "LR001" s!"'{i.environment}' #{i.id} has no direct Lean reference.")
+  return ds
+
 private def atRef (i : Instance) (r : Reference) (code message : String) : Diagnostic :=
   {code, message, file := some r.file, line := some r.line, name := some r.name,
    part := r.expected.part, environment := some i.environment}
@@ -109,9 +126,10 @@ structure Report where
   environments : Array Instance
   diagnostics : Array Diagnostic
 
-def checkReferences (items : Array Instance) (inspection : Inspection) (strict : Bool) : Report := Id.run do
+def checkReferences (items : Array Instance) (inspection : Inspection) (strict : Bool)
+    (hasScope := false) : Report := Id.run do
   let mut findings : Findings := #[]
-  if items.isEmpty then
+  if items.isEmpty && !hasScope then
     findings := findings.push (0, {
       code := "LR014"
       severity := if strict then "error" else "warning"
