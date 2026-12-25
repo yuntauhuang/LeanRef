@@ -20,7 +20,7 @@
 \pagestyle{empty}
 \newcommand{\masthead}[1]{%
   {\sffamily\small\bfseries\color{Accent}LeanRef\quad/\quad #1\hfill
-    \mdseries Version 0.3.0\enspace\textperiodcentered\enspace 20 December 2026}\par
+    \mdseries Version 0.4.0\enspace\textperiodcentered\enspace 25 December 2026}\par
   \vspace{5pt}{\color{Rule}\hrule height .65pt}\vspace{12pt}}
 \newcommand{\heading}[1]{%
   {\sffamily\bfseries\fontsize{24}{28}\selectfont #1\par}\vspace{2pt}}
@@ -84,8 +84,8 @@ From its checkout, supply the main document and the Lake project.
 lake exe leanref check paper.tex --project ../proofs --strict-refs
 \end{Code}
 
-The checker compares the annotations with the compiled declaration. Check the
-meaning of the prose and formulas separately.
+The checker compares the annotations with the compiled declaration.
+For an experimental check of a selected formula, see page 5.
 \bottomline
 
 \newpage
@@ -194,7 +194,7 @@ part number, binder list, and head. It also rejects empty coverage and
 additional axioms. Counts remain optional.
 
 The PDF shows only the declaration names. A changed equation can leave
-all annotations intact. Compare the statement itself with the Lean type.
+all these annotations intact. Page 5 shows how to catch a changed argument.
 
 \bottomline
 
@@ -246,6 +246,58 @@ Combine \verb|--scope results| with \verb|--strict-refs| to require the
 annotations on page 3. The scope supplies the theorem category for
 selected names. The report describes one execution of the document.
 It cannot establish that every mathematical claim is present in Lean.
+
+\bottomline
+\newpage
+\masthead{Experimental notation check}
+\heading{Check a marked conclusion}
+
+With three calls to $d$, replacing the final $d(n)$ by $d(m)$ leaves the
+occurrence count unchanged. To check the arguments, mark the formula itself
+and tell LeanRef how to read $d$.
+
+\begin{Code}
+\LRbind[args={Nat}]{d(#1)}{Paper.double}
+\begin{lemma}
+  For natural numbers $m,n$,
+  \LRmath*{d\left(m+n\right)=d(m)+d(n).}
+  \leanref[part=1/1,binders={Nat,Nat},head=Eq]{Paper.double_add}
+\end{lemma}
+\end{Code}
+
+\LRbind[args={Nat}]{d(#1)}{Paper.double}
+\begin{lemma}
+  For natural numbers $m,n$,
+  \LRmath*{d\left(m+n\right)=d(m)+d(n).}
+  \leanref[part=1/1,binders={Nat,Nat},head=Eq]{Paper.double_add}
+\end{lemma}
+
+\topic{Write the formula once}
+Use \verb|\LRmath{...}| in place of inline math and \verb|\LRmath*{...}|
+for a display. Both take math content directly in the text of a registered
+theorem or lemma. Leave out the outer dollar signs or display delimiters.
+For several conclusions, mark them in order and pair each with a numbered
+reference as on page 3.
+
+\topic{Declare a reading before using it}
+Put \verb|\LRbind| in the preamble or earlier text. It applies to later
+formulas throughout the document. Give one input type per slot in Lean
+argument order. Use a single name without options for a constant.
+The same symbol can have separate readings for disjoint input types.
+
+\begin{Code}
+\LRbind[args={Complex}]{\bar{#1}}{Star.star}
+\LRbind[args={Set Complex}]{\bar{#1}}{closure}
+\end{Code}
+
+\topic{Interpret the result}
+The checker tests every marked formula. Add \verb|--notation| to require
+marks throughout the selected results. A match concerns the final conclusion
+under the declared readings and the Lean variables and hypotheses.
+It leaves the prose, definitions, unmarked mathematics and rendered PDF
+for review. Only a small grammar is supported. See the
+\href{https://github.com/yuntauhuang/LeanRef/blob/main/docs/notation.md}{notation guide}
+for examples, supported syntax and error messages.
 
 \bottomline
 \end{document}

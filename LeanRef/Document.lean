@@ -71,12 +71,33 @@ structure Observation where
   line : Nat
   deriving Inhabited
 
+structure Binding where
+  file : String
+  line : Nat
+  event : Nat
+  pattern : String
+  options : String
+  name : String
+  deriving Inhabited, ToJson
+
+structure Formula where
+  file : String
+  line : Nat
+  event : Nat
+  owner : Nat
+  mode : String
+  body : String
+  deriving Inhabited, ToJson
+
 structure Document where
   items : Array Instance
   results : Array String
   registrations : Array Registration
   observations : Array Observation
   partialRun : Bool
+  bindings : Array Binding := #[]
+  formulas : Array Formula := #[]
+  currentTrace : Bool := false
   deriving Inhabited
 
 private def decode (s : String) : Except Diagnostic String := do
@@ -99,15 +120,17 @@ private def decode (s : String) : Except Diagnostic String := do
 def parseDocument (lines : Array String) (requested : Array String := #[]) :
     Except Diagnostic Document := do
   let hasScope := !requested.isEmpty
+  let currentTrace := lines[0]? == some "LeanRef/0.4"
+  let recent := currentTrace || lines[0]? == some "LeanRef/0.3"
   let unavailable : Diagnostic := {
     code := "LR017", field := some "scope",
     message := "Cannot confirm the requested result hooks and a complete run. Use the matching package."}
   let watch := watchNames requested
   let policy := requested.map (fun n => s!"S|{n}|theorem") ++ watch.map (fun n => s!"S|{n}|observe")
   if hasScope then
-    unless lines[0]? == some "LeanRef/0.3" && lines.extract 1 (policy.size + 1) == policy do
+    unless recent && lines.extract 1 (policy.size + 1) == policy do
       throw unavailable
-  unless (lines[0]? == some "LeanRef/0.3" || lines[0]? == some "LeanRef/0.2") &&
+  unless (recent || lines[0]? == some "LeanRef/0.2") &&
       lines.back? == some "END" do
     throw {code := "LR004", message := "Incomplete or unsupported LeanRef trace."}
   let mut registrations : Std.HashMap String (Option String) := {}
@@ -117,14 +140,32 @@ def parseDocument (lines : Array String) (requested : Array String := #[]) :
   let mut stack : List Nat := []
   let mut partialRun := false
   let mut finished := false
+  let mut bindings : Array Binding := #[]
+  let mut formulas : Array Formula := #[]
+  let mut counted := false
   for event in [policy.size + 1:lines.size - 1] do
     let raw := lines[event]!
     let malformed : Diagnostic := {code := "LR004", message := s!"Invalid LeanRef record: {raw}"}
     match ← (raw.splitOn "|").mapM decode with
     | ["DISABLED"] => throw unavailable
     | ["PARTIAL"] =>
-      unless hasScope && result.isEmpty && !partialRun do throw malformed
+      unless (currentTrace || hasScope) && result.isEmpty && !partialRun do throw malformed
       partialRun := true
+    | ["N", entries, blocks] =>
+      unless currentTrace && event + (if hasScope then 3 else 2) == lines.size &&
+          entries.toNat? == some bindings.size && blocks.toNat? == some formulas.size do throw malformed
+      counted := true
+    | ["T", line, file, pattern, options, name] =>
+      let some line := line.toNat? | throw malformed
+      unless currentTrace do throw malformed
+      bindings := bindings.push {
+        file := file.replace "\"" "", line, event, pattern, options, name := name.trimAscii.copy}
+    | ["M", serial, line, file, mode, body] =>
+      let some owner := serial.toNat? | throw malformed
+      let some line := line.toNat? | throw malformed
+      unless currentTrace && stack.head? == some owner && ["inline","display"].contains mode do
+        throw malformed
+      formulas := formulas.push {file := file.replace "\"" "", line, event, owner, mode, body}
     | ["F", count, seen] =>
       unless hasScope && event == lines.size - 2 && count.toNat? == some result.size &&
           seen.toNat? == some observations.size do throw unavailable
@@ -184,7 +225,11 @@ def parseDocument (lines : Array String) (requested : Array String := #[]) :
     | _ => throw malformed
   unless stack.isEmpty do throw {code := "LR004", message := "Unclosed LeanRef instance."}
   if hasScope && !finished then throw unavailable
-  return {items := result, results := requested, registrations := sources, observations, partialRun}
+  if currentTrace && !counted then
+    throw {code := "LR004", message := "Missing notation event totals."}
+  return {
+    items := result, results := requested, registrations := sources, observations, partialRun,
+    bindings, formulas, currentTrace}
 
 def parseTrace (lines : Array String) : Except Diagnostic (Array Instance) :=
   (parseDocument lines).map (·.items)

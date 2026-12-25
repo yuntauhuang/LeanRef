@@ -30,6 +30,7 @@ structure Inspection where
   modules : Array String
   declarations : NameMap Target := {}
   unfinished : Array String := #[]
+  environments : Array Environment := #[]
 
 private def loadProject : IO Lake.Workspace := do
   let pin : FilePath := "lean-toolchain"
@@ -110,10 +111,14 @@ private def locate (ws : Lake.Workspace) (env : Environment) (name mod : Name)
   }
 
 private def inspectGroup (ws : Lake.Workspace) (mods : Array Lake.Module)
-    (names : Array Name) (requests : NameMap NameSet) (initial : Inspection) : IO Inspection := do
+    (names : Array Name) (requests : NameMap NameSet) (initial : Inspection)
+    (prepare : Option (IO Unit)) : IO Inspection := do
   if mods.isEmpty then return initial
+  if let some init := prepare then init
   let env ← importModules (mods.map fun m => {module := m.name}) {}
+    (loadExts := prepare.isSome)
   let mut report := initial
+  if prepare.isSome then report := {report with environments := report.environments.push env}
   -- A successful build allows 'sorry'. Inspect the bodies and types of
   -- all local declarations, including private and unreferenced ones.
   for m in mods do
@@ -139,7 +144,7 @@ private def inspectGroup (ws : Lake.Workspace) (mods : Array Lake.Module)
 
 /-- Import the built project, never interpolating the paper's strings into Lean source. -/
 def inspectProject (project : FilePath) (names : Array Name)
-    (requests : NameMap NameSet := {}) : IO Inspection := do
+    (requests : NameMap NameSet := {}) (prepare : Option (IO Unit) := none) : IO Inspection := do
   let oldDir ← IO.currentDir
   let oldPath ← searchPathRef.get
   try
@@ -151,9 +156,9 @@ def inspectProject (project : FilePath) (names : Array Name)
     -- Executables commonly define independent 'main' declarations.
     let exeRoots := ws.root.leanExes.map (·.root.name)
     let (exes, libs) := mods.partition (fun m => exeRoots.contains m.name)
-    let mut report ← inspectGroup ws libs names requests {modules := mods.map (·.name.toString)}
+    let mut report ← inspectGroup ws libs names requests {modules := mods.map (·.name.toString)} prepare
     for exe in exes do
-      report ← inspectGroup ws #[exe] names requests report
+      report ← inspectGroup ws #[exe] names requests report prepare
     return report
   finally
     searchPathRef.set oldPath

@@ -38,6 +38,8 @@ jobs:
             diff -u <(jq -S . examples/basic/strict-report.json) <(jq -S . "$RUNNER_TEMP/strict-$engine.json")
             lake exe leanref check examples/basic/strict.tex --project examples/basic --engine "$engine" --scope results --strict-refs --json > "$RUNNER_TEMP/scope-$engine.json"
             diff -u <(jq -S . examples/basic/scope-report.json) <(jq -S . "$RUNNER_TEMP/scope-$engine.json")
+            lake exe leanref check examples/basic/notation.tex --project examples/basic --engine "$engine" --scope results --strict-refs --notation --json > "$RUNNER_TEMP/notation-$engine.json"
+            jq -e '.ok and .notation.marked == 1 and (.notation.formulas | length == 2 and all(.check.status == "matched"))' "$RUNNER_TEMP/notation-$engine.json"
           done
       - name: Build the CTAN archive and check the manual's live example
         run: |

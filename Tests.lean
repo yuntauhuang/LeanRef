@@ -456,7 +456,136 @@ private def testResultScope (dir : FilePath) : IO Unit := do
     "only the independent scope brings an unregistered omitted lemma into the strict check"
 
 
+private def testGrammar : IO Unit := do
+  let read := Notation.formula
+  let good := read r"\langle f(\cdot),y\rangle"
+  for s in [r"\left\langle f\left(\cdot\right),\,y\right\rangle",
+            r"\bigl\langle f\big(\cdot\big),\! y\bigr\rangle",
+            r"\Biggl\langle f(\cdot),\:y\Biggr\rangle"] do
+    expect (good.toOption.isSome && good.toOption == (read s).toOption) s!"paired delimiters {s}"
+  for s in [r"C_12", r"\bar f_s", r"\left(x\right]", r"\left.x\right|",
+            r"\left(x{\right)}", r"d(m)???", r"d(\left m\right)", r"\bigl(x)",
+            r"1\,2", r"1 2", r"x^\!2", r"x^12", r"x^{2+1}", r"x=y=z=w",
+            r"\bar\,z", r"\hat\,{z}", r"\phantom{x}", r"{x+y}*z",
+            r"f(\cdot,\cdot,3)", r"\big(x\Big)", r"\foo\quad x"] do
+    if (read s).toOption.isSome then throw <| IO.userError s!"Unexpected reading: {s}"
+  expect true "preserve script scope and reject unsupported layout or trailing input"
+  expect ((read r"d\left(x\right)^{12}").toOption == (read "d(x)^{12}").toOption &&
+    (read r"\bar z").toOption == (read r"\bar{z}").toOption &&
+    (read "C_m").toOption == (read "C_{m}").toOption) "equivalent single-token arguments and sizing"
+  let bind := fun (p opts : String) =>
+    Notation.entry {file := "test", line := 1, event := 1, pattern := p, options := opts, name := "A"}
+  for (p,opts) in [("d(#1)",""), ("a","args={Nat}"), ("d(#2)","args={Nat}"),
+      ("#1","args={Nat}"), ("d(#1+#2)","args={Nat,Nat}"), ("d(#1,#1)","args={Nat,Nat}"),
+      ("d(#1)","args={_}"), ("d(#1)","args={Nat,}"), ("d(#1)","args={Nat},args={Nat}"),
+      ("a=b",""), ("d(1)",""), ("1","")] do
+    if (bind p opts).toOption.isSome then throw <| IO.userError s!"Bad binding passed: {p} {opts}"
+  expect true "typed slot counts, no repeated slots, literal special cases or built-in rewrites"
+  let some ab := (bind "d(#1,#2)" "args={Nat,Bool}").toOption | throw <| IO.userError "bad ab"
+  let some ba := (bind "d(#2,#1)" "args={Bool,Nat}").toOption | throw <| IO.userError "bad ba"
+  expect (ab.conflicts ba) "compare input domains in paper order"
+  let base := #["LeanRef/0.4", "D|1|t|claim|kind=theorem", "B|1|2|t|claim"]
+  let block := "M|1|3|t|inline|x!py"
+  let close := #["R|1|3|t|A|","E|1","N|0|1","END"]
+  let some doc := (parseDocument (base ++ #[block] ++ close)).toOption | throw <| IO.userError "trace"
+  expect (doc.formulas[0]!.body == "x|y" &&
+    [base ++ close, base ++ #[block,"E|1","END"], base ++ #["M|2|3|t|inline|x"] ++ close,
+     base ++ #[block,"X"] ++ close, base ++ #[block,"E|1","N|0|1"]].all
+       (fun lines => (parseDocument lines).toOption.isNone)) "formula owners, escapes, totals and termination"
+
+private def testNotation (dir : FilePath) : IO Unit := do
+  let more := r"
+namespace Paper
+def zero : Nat := 0
+def first (m : Nat) (_n : Nat) := m
+def ignore (_n : Nat) := 0
+def post (n : Nat) := n+1
+def before (f : Nat → Nat) : Nat → Nat := fun n => f (n+1)
+def eval (f : Nat → Nat) := f 3
+theorem shape (m n : Nat) : first m n = m := rfl
+theorem keep (m n : Nat) : ignore m = ignore n := rfl
+theorem chain : zero = zero ∧ zero = zero := ⟨rfl,rfl⟩
+theorem nested (f g h : Nat → Nat) :
+    (fun t => h (g (f t))) = (fun t => h (g (f t))) := rfl
+theorem call (f : Nat → Nat) : eval f = f 3 := rfl
+theorem seven : eval (fun t => post (double t)) = 7 := rfl
+theorem eight : eval (before (fun t => double t)) = 8 := rfl
+theorem point (f g : Nat → Nat) (t : Nat) : g (f t) = g (f t) := rfl
+end Paper
+"
+  let lean := dir / "Paper.lean"
+  IO.FS.writeFile lean ((← IO.FS.readFile lean) ++ more)
+  let args := #["check","marked.tex"]
+  let write := fun binds text => IO.FS.writeFile (dir / "marked.tex") <|
+    (strictArticle text).replace r"\begin{document}" (binds ++ "\n\\begin{document}")
+  let mark := fun (s n : String) =>
+    "\\begin{claim}\\LRmath{" ++ s ++ "}\\leanref{Paper." ++ n ++ "}\\end{claim}\n"
+  let d := r"\LRbind[args={Nat}]{d\left(#1\right)}{Paper.double}"
+  let E := r"\LRbind[args={Nat -> Nat}]{E(#1)}{Paper.eval}"
+  let G := r"\LRbind[args={Nat}]{G(#1)}{Paper.post}
+\LRbind[args={Nat -> Nat}]{G(#1)}{Paper.before}"
+  let rows := fun (r : Json) => (r.getObjValD "notation").getObjValD "formulas" |>.getArr?.toOption.getD #[]
+  IO.FS.writeFile (dir / "part.tex") (mark "d(m+n)=d(m)+d(n)" "double_add")
+  write (d ++ E ++ r"\LRbind{Z}{Paper.zero}\LRbind[args={Nat,Nat}]{P(#2,#1)}{Paper.first}") <|
+    r"\input{part}" ++ mark "P(n,m)=m" "shape" ++ mark "Z=Z=Z" "chain" ++
+    mark r"h(g(f(\cdot)))=h(g(f(\cdot)))" "nested" ++ mark "E(f)=f(3)" "call" ++
+    mark "g(f(t))=g(f(t))" "point" ++ r"\begin{claim}
+\LRmath{d(0)=0}\LRmath*{d(m+n)=d(m)+d(n)}
+\leanref[part=2/2]{Paper.double_add}\leanref[part=1/2]{Paper.double_zero}\end{claim}"
+  let passed ← runCLI dir (args.push "--notation") 0
+  expect ((rows passed).size == 8 &&
+    ((rows passed)[0]!.getObjValD "formula").getObjValD "file" == toJson "part.tex")
+    "hidden markers, input files, reordered parts, zero slots, nested calls and function inputs"
+  write (d ++ E ++ G ++ r"\LRbind[args={Nat}]{I(#1)}{Paper.ignore}") <|
+    mark "d(m+n)=d(m)+d(m)" "double_add" ++ mark "d(m+n)=d(m)+d(n)+1" "double_add" ++
+    mark "d(m+n)=d(n)+d(m)" "double_add" ++ mark "I(m)=I(m)" "keep" ++
+    mark r"E(G(d(\cdot)))=7" "seven" ++ mark r"E(G(d(\cdot)))=8" "eight" ++
+    mark "d(f)=f(3)" "call" ++ mark "d(0)=0+1!" "double_zero" ++
+    mark r"P(\cdot,\cdot)=m" "shape" ++ mark "0=0" "double_zero"
+  let bad ← runCLI dir args 1
+  let statuses := (rows bad).map fun r => (r.getObjValD "check").getObjValD "status"
+  expect (statuses == #["different","different","different","different","ambiguous","ambiguous",
+    "input_error","unsupported","input_error","input_error"].map toJson)
+    "visible arguments survive reduction and neither 7 nor 8 can select the dot scope"
+  let _ ← diagnostic bad "LR024"
+  let _ ← diagnostic bad "LR023"
+  let _ ← diagnostic bad "LR022"
+  let _ ← diagnostic bad "LR021"
+  write (d ++ r"\LRbind[args={Nat}]{d(#1)}{Paper.post}
+\LRbind[args={?V}]{b(#1)}{Paper.double}
+\LRbind[args={Bool}]{c(#1)}{Paper.double}
+\LRbind{a(#1)}{Paper.double}") (claim "" "Paper.double_zero")
+  let invalid ← runCLI dir args 1
+  let ds := (invalid.getObjValD "diagnostics").getArr?.toOption.getD #[]
+  expect ((ds.filter (·.getObjValD "code" == toJson "LR020")).size == 4)
+    "unused conflicting bindings and incorrect declared domains fail at registration"
+  write d (mark "d(0)=0" "double_zero" ++ claim "" "Paper.double_zero")
+  let explicitOnly ← runCLI dir args 0
+  let _ ← diagnostic (← runCLI dir (args.push "--notation") 1) "LR019"
+  expect ((explicitOnly.getObjValD "notation").getObjValD "marked" == toJson 1)
+    "unmarked results are visible and required only by the independent coverage option"
+  write "" (mark "d(0)=0" "double_zero" ++ d)
+  let _ ← diagnostic (← runCLI dir args 1) "LR022"
+  write d r"\begin{claim}\LRmath{d(0)=0}\leanref{Paper.double_zero}\leanref{Paper.double_add}\end{claim}"
+  let _ ← diagnostic (← runCLI dir args 1) "LR019"
+  expect true "no forward bindings or missing parts"
+  write (d ++ r"\LRbind[args={Nat}]{d(#1)}{Paper.double}")
+    ("For integers." ++ mark "d(m+n)=d(m)+d(n)" "double_add")
+  let repeatDoc ← runCLI dir args 0
+  let warning ← diagnostic repeatDoc "LR020"
+  expect (warning.getObjValD "severity" == toJson "warning" &&
+    repeatDoc.getObjValD "semanticEquivalence" == toJson "not_checked")
+    "normalized duplicates warn and a wrong domain in prose stays unchecked"
+  IO.FS.writeFile lean ((← IO.FS.readFile lean) ++
+    "\ntheorem Paper.hole : Paper.double 0 = 0 := by sorry\n")
+  write d (mark "d(0)=0" "hole")
+  let sorryDoc ← runCLI dir args 1
+  let _ ← diagnostic sorryDoc "LR006"
+  expect (((rows sorryDoc)[0]!.getObjValD "check").getObjValD "status" == toJson "matched")
+    "a matching conclusion cannot override an unfinished proof"
+
 def main : IO Unit := do
+  testGrammar
   testOptions
   testScopeTrace
   IO.FS.withTempDir fun tmp => do
@@ -466,4 +595,5 @@ def main : IO Unit := do
     testProject dir
     testStrict (tmp / "strict paper")
     testResultScope (tmp / "strict paper")
+    testNotation (tmp / "strict paper")
   IO.println "All LeanRef tests passed."

@@ -3,7 +3,7 @@
 % SPDX-License-Identifier: MIT
 % This file is the package source. No extraction step is needed.
 \NeedsTeXFormat{LaTeX2e}[2021-11-15]
-\ProvidesExplPackage{leanref}{2026-12-20}{0.3.0}{Link LaTeX environments to Lean declarations}
+\ProvidesExplPackage{leanref}{2026-12-25}{0.4.0}{Link LaTeX environments to Lean declarations}
 
 \bool_new:N \g__leanref_hidden_bool
 \DeclareOption{hidden}{\bool_gset_true:N \g__leanref_hidden_bool}
@@ -17,6 +17,9 @@
 \tl_new:N \l__leanref_options_tl
 \int_new:N \g__leanref_serial_int
 \int_new:N \g__leanref_observed_int
+\int_new:N \g__leanref_bindings_int
+\int_new:N \g__leanref_formulas_int
+\bool_new:N \g__leanref_open_bool
 \prop_new:N \g__leanref_pending_prop
 \tl_new:N \l__leanref_env_tl
 \tl_new:N \l__leanref_id_tl
@@ -26,19 +29,22 @@
 \AddToHook{begindocument/before}
   {
     \iow_open:Nn \g__leanref_stream { \jobname.leanref }
-    \iow_now:Nn \g__leanref_stream { LeanRef/0.3 }
+    \bool_gset_true:N \g__leanref_open_bool
+    \iow_now:Nn \g__leanref_stream { LeanRef/0.4 }
     \seq_map_inline:Nn \g__leanref_declarations_seq
       { \iow_now:Nn \g__leanref_stream {#1} }
     \cs_if_exist:NT \LeanRefCheckResults
       {
         \__leanref_check_hooks:
-        \if@partsw
-          \iow_now:Nn \g__leanref_stream { PARTIAL }
-        \fi
       }
+    \if@partsw
+      \iow_now:Nn \g__leanref_stream { PARTIAL }
+    \fi
   }
 \AddToHook{enddocument/afterlastpage}
   {
+    \iow_now:Nx \g__leanref_stream
+      { N|\int_use:N \g__leanref_bindings_int |\int_use:N \g__leanref_formulas_int }
     \cs_if_exist:NT \LeanRefCheckResults
       {
         \__leanref_check_hooks:
@@ -163,6 +169,50 @@
 \NewDocumentCommand \LeanRefDeclareEnvironment { O{} m }
   { \exp_args:Ne \__leanref_declare:nn { \tl_trim_spaces:n {#2} } {#1} }
 \@onlypreamble\LeanRefDeclareEnvironment
+
+% Read slot markers as ordinary characters. This keeps literal #1 intact
+% through token list storage, including declarations in the preamble.
+\NewDocumentCommand \LRbind { }
+  { \group_begin: \char_set_catcode_other:n {35} \__leanref_bind: }
+\NewDocumentCommand \__leanref_bind: { O{} m m }
+  {
+    \__leanref_fields:nn {#2} {#1}
+    \tl_set:Nn \l__leanref_name_tl {#3}
+    \__leanref_escape:N \l__leanref_name_tl
+    \int_gincr:N \g__leanref_bindings_int
+    \tl_set:Nx \l_tmpa_tl
+      { T|\int_use:N \tex_inputlineno:D |\l__leanref_file_tl|\l__leanref_field_tl|
+        \l__leanref_options_tl|\l__leanref_name_tl }
+    \bool_if:NTF \g__leanref_open_bool
+      { \iow_now:Nx \g__leanref_stream { \l_tmpa_tl } }
+      { \seq_gput_right:NV \g__leanref_declarations_seq \l_tmpa_tl }
+    \group_end:
+    \ignorespaces
+  }
+
+% Record the unexpanded body once, outside any display measurement pass.
+% Use the original tokens for typesetting, including spacing and sizing.
+\NewDocumentCommand \LRmath { s m }
+  {
+    \bool_lazy_and:nnTF
+      { ! \tl_if_empty_p:N \l__leanref_id_tl }
+      { \str_if_eq_p:ee { \@currenvir } { \l__leanref_env_tl } }
+      {
+        \mode_if_math:T
+          { \PackageError{leanref}{LR019:~Use~\string\LRmath\space in~text~mode}
+            {Remove~the~surrounding~math~delimiters.} }
+        \group_begin:
+        \__leanref_fields:nn {#2} {}
+        \int_gincr:N \g__leanref_formulas_int
+        \iow_now:Nx \g__leanref_stream
+          { M|\l__leanref_id_tl|\int_use:N \tex_inputlineno:D |\l__leanref_file_tl|
+            \IfBooleanTF{#1}{display}{inline}|\l__leanref_field_tl }
+        \group_end:
+        \IfBooleanTF{#1}{ \[ #2 \] }{ \( #2 \) }
+      }
+      { \PackageError{leanref}{LR019:~Misplaced~\string\LRmath}
+        {Place~the~formula~directly~inside~a~registered~result.} }
+  }
 
 \cs_new_protected:Npn \__leanref_print:n #1
   {
