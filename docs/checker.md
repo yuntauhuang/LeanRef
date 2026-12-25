@@ -1,7 +1,7 @@
 # Checking a paper
 
 ```text
-lake exe leanref check PAPER.tex [--project DIR] [--engine ENGINE] [--strict-refs] [--json]
+lake exe leanref check PAPER.tex [--project DIR] [--engine ENGINE] [--strict-refs] [--notation] [--json]
                        [--scope results [--result-env NAME]...]
 ```
 
@@ -15,6 +15,7 @@ Run the command from the LeanRef checkout. You can also run `lake -d /path/to/Le
 | `--scope results` | Check four standard result names independently of document registrations |
 | `--result-env NAME` | Extend the result scope with a literal name. Repeat for multiple names |
 | `--strict-refs` | Require full structural annotations, nonempty coverage, and only the allowed axioms |
+| `--notation` | Require marked conclusions in all selected results, in addition to automatically checking explicit markers |
 | `--json` | Send a single JSON report to standard output. Lake can still write diagnostics to standard error |
 
 ## Choose the scope independently
@@ -48,7 +49,7 @@ The trace follows TeX execution. A claim in an included chapter counts. A commen
 
 Each selected or registered instance must have a reference of its own. A nested environment owns its references independently. A reference inside an unchecked environment is an error, even if an outer environment is registered. Without a scope, zero registered instances cause a warning by default and an error in strict mode. A requested result scope must always contain at least one executed result.
 
-The result scope checks the ordered name and role records, checks for empty required hooks at the boundaries of the run, and reconciles final event counts with a balanced `LeanRef/0.3` trace. It rejects `\includeonly`, even if the list names every chapter. Old `LeanRef/0.2` traces cannot establish result coverage. A complete trace describes observed execution. Conditional text, repeated measurements, discarded boxes and direct use of low-level macros can differ from the final PDF. A document can modify its own hooks or output. This is a check for mistakes in trusted inputs.
+The result scope checks the ordered name and role records, checks for empty required hooks at the boundaries of the run, and reconciles final event counts with a balanced `LeanRef/0.4` trace (or `LeanRef/0.3` for coverage alone). It rejects `\includeonly`, even if the list names every chapter. Old `LeanRef/0.2` traces cannot establish result coverage. A complete trace describes observed execution. Conditional text, repeated measurements, discarded boxes and direct use of low-level macros can differ from the final PDF. A document can modify its own hooks or output. This is a check for mistakes in trusted inputs.
 
 ### 2. The project's Lean targets build
 
@@ -114,9 +115,15 @@ Names are literal and fully qualified. The checker ignores binder names and univ
 
 Occurrence counts follow the elaborated expression tree, including implicit arguments and repeated uses of shared subterms. The checker excludes outer parameter types, the proof body, and the bodies of dependencies. A symbol used only to prove the theorem contributes zero. Lean's notation elaboration may introduce constants that do not appear explicitly in the source.
 
+### 5. Marked formulas agree with the final conclusions (experimental)
+
+Each `\LRbind` and `\LRmath` activates the [notation check](notation.md). Use `--notation` to require marked formulas for every theorem in the selected scope, including at least one marked result. It works independently of `--strict-refs` and `--scope results`. The complete `LeanRef/0.4` trace includes binding and formula counts. Older traces cannot satisfy this check.
+
+The JSON `notation` object lists the number of observed and marked results, locations of unmarked results, declarations of notation, instance parameters and a row for each marked formula. Each row includes its direct reference and `check`. Inspect `borrowed`, `uses`, `expression`, `conclusion` and `difference` when available. The declarations table also contains binding targets and fixed constants. The number of unmarked formulas is unknown. Check top-level `ok` even when all selected formulas matched. Unfinished proofs and missing references fail independently.
+
 ### What still needs review
 
-The checker compares your annotations with Lean. It cannot determine whether the annotations describe the printed statement, whether you registered all claims, or whether the informal proof follows the formal one. For instance, `double (m+n) = double (m+n) + double 0` also has two natural number parameters, an equality, and three uses of `double`. It passes the same structural checks as the addition law.
+The checker cannot determine whether you registered all claims or whether the informal proof follows the formal one. For instance, `double (m+n) = double (m+n) + double 0` also has two natural number parameters, an equality, and three uses of `double`. It passes the same binder, head and occurrence checks as the addition law. Marking the complete identity allows the notation check to detect the different arguments. An incorrect binding or a change to the surrounding prose can still escape detection.
 
 This is a build tool. Only check documents, build configurations, and dependencies you trust. Disabling TeX shell escape does not isolate the build from your system.
 
@@ -142,6 +149,13 @@ This is a build tool. Only check documents, build configurations, and dependenci
 | `LR016` | Registration contradicts the requested theorem role | Check the registered name and declared kind |
 | `LR017` | Incomplete result run or unconfirmed scope | Remove `\includeonly`, use the matching package and check for disabled hooks |
 | `LR018` | No result instances | Check the entry file and extend the scope for custom result names |
+| `LR019` | Mark placement or coverage | Use one complete formula per direct result reference and number multiple parts |
+| `LR020` | Bad, conflicting or repeated binding | Check the input types, domain overlap and cited source. Exact repeats warn |
+| `LR021` | Unsupported syntax | Inspect the entire marked expression, including grouping and scripts |
+| `LR022` | No typed reading | Check variable names, prior bindings, literal domains and Lean instances |
+| `LR023` | Multiple readings | Separate the symbols or make the function argument explicit |
+| `LR024` | Different conclusion structure | Follow the reported argument path from the root |
+| `LR025` | Comparison incomplete | Fix earlier errors and inspect the target and resource limits |
 
 For a TeX error, start with the engine's diagnostic. To reproduce a Lean build failure, run `lake build` in the paper's project. If the failed module is outside the default build, use `lake build +Module.Name`.
 

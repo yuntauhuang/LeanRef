@@ -1,0 +1,23 @@
+\documentclass[11pt,a5paper]{article}
+\usepackage[margin=18mm]{geometry}
+\usepackage{amsmath,amsthm,leanref}
+\newtheorem{theorem}{Theorem}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\LeanRefDeclareEnvironment[kind=definition]{definition}
+\LeanRefDeclareEnvironment[kind=theorem]{theorem}
+\pagestyle{empty}
+\begin{document}
+\section*{Doubling natural numbers}
+\begin{definition}
+  For $n\in\mathbf{N}$ put $d(n)=n+n$.
+  \LRbind[args={Nat}]{d(#1)}{Paper.double}
+  \leanref[part=1/1,binders={Nat},head=Nat]{Paper.double}
+\end{definition}
+\begin{theorem}
+  For natural numbers $m,n$ we have \LRmath{d(0)=0} and
+  \LRmath*{d\left(m+n\right)=d(m)+d(n).}
+  \leanref[part=1/2,binders={},head=Eq,occurs={Paper.double:1}]{Paper.double_zero}
+  \leanref[part=2/2,binders={Nat,Nat},head=Eq,occurs={Paper.double:3}]{Paper.double_add}
+\end{theorem}
+\end{document}

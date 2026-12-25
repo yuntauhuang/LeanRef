@@ -27,7 +27,7 @@ def Expectations.complete (e : Expectations) : Bool :=
 
 /-- TeX has already tokenized the optional argument. A comma inside a group
     belongs to a list, never to the outer key/value sequence. -/
-private def fields (raw : String) : Except String (Array (String × String)) := do
+def optionFields (raw : String) : Except String (Array (String × String)) := do
   if raw.trimAscii.isEmpty then return #[]
   let mut groups := #[]
   let mut current := ""
@@ -62,7 +62,7 @@ private def fields (raw : String) : Except String (Array (String × String)) := 
 
 def parseRegistration (raw : String) : Except String (Option String) := do
   let mut kind := none
-  for (key, value) in ← fields raw do
+  for (key, value) in ← optionFields raw do
     unless key == "kind" do throw s!"Unknown registration option '{key}'."
     unless ["theorem", "definition", "inductive"].contains value do
       throw s!"Unsupported declaration kind '{value}'."
@@ -74,7 +74,7 @@ private def positive (s : String) : Except String Nat := do
   if n == 0 then throw "Expected a positive integer, got zero."
   return n
 
-private def constantName (s : String) : Except String Name := do
+def constantName (s : String) : Except String Name := do
   let value := s.trimAscii.copy
   let n := value.toName
   if n.isAnonymous || value.startsWith "@" || value.toList.any (fun c =>
@@ -99,7 +99,7 @@ private def parseBinder (s : String) : Except String String := do
 
 def parseExpectations (raw : String) : Except String Expectations := do
   let mut e : Expectations := {}
-  for (key, value) in ← fields raw do
+  for (key, value) in ← optionFields raw do
     match key with
     | "part" =>
       let [i, n] := value.splitOn "/" | throw "Expected part=i/n."

@@ -23,6 +23,29 @@ Complete annotations 4/4 | occurrence checks 3/4 | semantic equivalence not chec
 
 The example's lemma and theorem both cite `Paper.double_zero`. Four references lead to three distinct declarations. The [scope report](examples/basic/scope-report.json) counts two results. The separately registered definition is the third checked environment.
 
+## Check a marked formula (experimental)
+
+Two formulas can mention the same function three times and differ only in the last argument. With LeanRef 0.4.0, you can check that argument directly. In a theorem registered with `kind=theorem`, use the same math that goes to the page.
+
+```latex
+\LRbind[args={Nat}]{d(#1)}{Paper.double}
+\begin{theorem}
+  For natural numbers $m,n$,
+  \LRmath*{d\left(m+n\right)=d(m)+d(n).}
+  \leanref{Paper.double_add}
+\end{theorem}
+```
+
+Run the [two-part example](examples/basic/notation.tex) with all three checks enabled.
+
+```sh
+lake exe leanref check examples/basic/notation.tex --project examples/basic --notation --scope results --strict-refs
+```
+
+Replace the last `d(n)` with `d(m)`. The counts still agree. The formula check reports `LR024` with the path of the changed argument. Markers trigger checking even without `--notation`. That flag also requires coverage of every selected result.
+
+The [notation guide](docs/notation.md) explains typed overloads, function arguments, single dots and supported TeX. The checker borrows the Lean variables and checks the final conclusion under your bindings. A change from “natural numbers” to “integers” in the sentence above can still go undetected.
+
 ## Catch an omitted lemma
 
 Suppose an appendix adds a lemma with no Lean reference. If the author also forgot to register `lemma`, checking only the registered environments misses it. A reviewer can choose the scope independently.
@@ -79,7 +102,7 @@ lake exe leanref check ../article/main.tex --project ../proofs --strict-refs --j
 
 LeanRef checks the environments selected by registration or scope in this TeX run, builds the Lake project, resolves the names, checks for unfinished proofs, and compares annotations against compiled declaration types. It also reports the axioms used by each cited declaration. A result scope must be nonempty and rejects `\includeonly`. Custom environments outside the selected names and claims written in prose can still go unseen.
 
-**A passing report does not establish that the prose or formulas match Lean.** A change to the printed equation can leave all annotations intact. Different Lean statements can also share the same structure. Check the mathematical correspondence separately. Only run LeanRef on trusted documents and projects, since the checker runs both TeX and project build code.
+**Review the mathematical correspondence separately.** A pass leaves prose, assumptions, definitions, unmarked equations and the rendered PDF unchecked. Different Lean statements can share the same annotations. Only use trusted documents and projects. The checker runs TeX and project build code, and notation checking also loads Lean environment extensions and runs initializers.
 
 - [LaTeX manual](tex/leanref.pdf) covers registration, placement, and examples.
 - [Checker reference](docs/checker.md) explains matching rules, diagnostics, and report fields.

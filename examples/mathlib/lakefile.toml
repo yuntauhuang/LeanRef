@@ -1,5 +1,5 @@
 name = "Finite"
-defaultTargets = ["Counts"]
+defaultTargets = ["Counts", "Notation"]
 
 [[require]]
 name = "mathlib"
@@ -8,3 +8,6 @@ rev = "v4.37.1"
 
 [[lean_lib]]
 name = "Counts"
+
+[[lean_lib]]
+name = "Notation"

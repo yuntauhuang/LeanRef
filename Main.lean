@@ -2,9 +2,10 @@ import LeanRef
 
 open LeanRef Lean System
 
-private def usage := "LeanRef 0.3.0 — check a LaTeX paper against a Lean 4 project
+private def usage := "LeanRef 0.4.0 — check a LaTeX paper against a Lean 4 project
 
 Usage: leanref check PAPER.tex [--project DIR] [--engine ENGINE] [--strict-refs] [--json]
+                     [--notation]
                      [--scope results [--result-env NAME]...]
        leanref --version | --help
 
@@ -13,6 +14,7 @@ Usage: leanref check PAPER.tex [--project DIR] [--engine ENGINE] [--strict-refs]
   --scope results  Require theorems for theorem, lemma, proposition and corollary
   --result-env NAME  Also require this literal environment with --scope results (repeatable)
   --strict-refs    Require kind, part, binders and head. Reject extra axioms and empty coverage.
+  --notation       Require a marked conclusion for every theorem reference
   --json           Write a machine-readable report to stdout
 
 Only run checks on trusted papers and projects. The check compiles both."
@@ -23,6 +25,7 @@ private structure Config where
   engine : String := "pdflatex"
   json : Bool := false
   strict : Bool := false
+  requireNotation : Bool := false
   results : Bool := false
   extra : Array String := #[]
 
@@ -49,6 +52,7 @@ private def parseArgs (args : List String) (cfg : Config := {}) : Except String 
       parseArgs rest {cfg with engine}
     else .error s!"Unsupported TeX engine '{engine}'."
   | "--strict-refs" :: rest => parseArgs rest {cfg with strict := true}
+  | "--notation" :: rest => parseArgs rest {cfg with requireNotation := true}
   | "--json" :: rest => parseArgs rest {cfg with json := true}
   | arg :: rest =>
     if arg.startsWith "-" || cfg.paper.isSome then .error s!"Unexpected argument '{arg}'."
@@ -81,7 +85,7 @@ private def reportFailure (json strict : Bool) (d : Diagnostic) (status : UInt32
     if let some s := scope then s.print
   return status
 
-private def check (cfg : Config) : IO UInt32 := do
+private unsafe def check (cfg : Config) : IO UInt32 := do
   let paper := cfg.paper.getD ""
   let trace ← readTrace paper cfg.engine cfg.names
   let doc ← match parseDocument trace cfg.names with
@@ -90,8 +94,13 @@ private def check (cfg : Config) : IO UInt32 := do
   let items := doc.items
   let coverage := coverageIssues doc
   let refs := items.flatMap (·.references)
+  let active := Notation.requested doc cfg.requireNotation
+  -- As in the Lean frontend, initialize extensions only at the serialized
+  -- import boundary. Keep the environments alive for the whole CLI run.
+  let prepare : Option (IO Unit) := if active then some (do enableInitializersExecution) else none
   let inspection ← try
-    inspectProject cfg.project (refs.map (·.name.toName)) (occurrenceRequests refs)
+    inspectProject cfg.project (refs.map (·.name.toName) ++ Notation.names doc)
+      (occurrenceRequests refs) prepare
   catch e =>
     let failure : Diagnostic := {
       code := "LR007"
@@ -106,14 +115,16 @@ private def check (cfg : Config) : IO UInt32 := do
       scope.print
     return 1
   let report := checkReferences items inspection cfg.strict cfg.results
-  let diagnostics := coverage ++ report.diagnostics
+  let extra ← if active then some <$> Notation.audit doc inspection cfg.requireNotation cfg.strict
+    else pure none
+  let diagnostics := coverage ++ report.diagnostics ++ (extra.map (·.diagnostics)).getD #[]
   let scope := if cfg.results then some (scopeReport doc (some inspection)) else none
   let ok := !diagnostics.any (·.severity == "error")
   if cfg.json then
     IO.println <| Json.compress <| Json.mkObj <| fields cfg.strict diagnostics ++ scopeFields scope ++ [
       ("paper", toJson paper.toString), ("project", toJson cfg.project.toString),
       ("modules", toJson inspection.modules), ("environments", toJson report.environments),
-      ("declarations", toJson inspection.declarations)]
+      ("declarations", toJson inspection.declarations)] ++ (extra.map (·.fields)).getD []
   else
     let mut complete := 0
     let mut counted := 0
@@ -125,6 +136,7 @@ private def check (cfg : Config) : IO UInt32 := do
         if let some target := inspection.declarations.find? r.name.toName then
           IO.println s!"  {r.file}:{r.line}  {r.name} -> {targetLocation target}"
     if let some s := scope then s.print
+    if let some a := extra then a.print
     for d in diagnostics do IO.eprintln s!"{d.severity}: {d}"
     let status := if ok then "PASS" else "FAIL"
     IO.println s!"{status}  {mode cfg.strict} | environments {items.size} | references {refs.size} | \
@@ -134,7 +146,7 @@ private def check (cfg : Config) : IO UInt32 := do
   return if ok then 0 else 1
 
 private def texFailure (message : String) : Diagnostic := Id.run do
-  for code in ["LR001", "LR002", "LR003", "LR004"] do
+  for code in ["LR001", "LR002", "LR003", "LR004", "LR019"] do
     if let [pos, reason] := message.splitOn (code ++ ":") then
       let loc := (pos.trimAscii.dropSuffix ":").copy.splitOn ":"
       let line := loc.getLast?.bind String.toNat?
@@ -142,9 +154,9 @@ private def texFailure (message : String) : Diagnostic := Id.run do
       return {code, message := reason.trimAscii.copy, file, line}
   return {code := "TeX", message}
 
-def main (args : List String) : IO UInt32 := do
+unsafe def main (args : List String) : IO UInt32 := do
   match args with
-  | ["--version"] => IO.println "LeanRef 0.3.0"; return 0
+  | ["--version"] => IO.println "LeanRef 0.4.0"; return 0
   | ["--help"] | ["-h"] | ["check", "--help"] => IO.println usage; return 0
   | "check" :: rest =>
     match parseArgs rest with
